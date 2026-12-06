@@ -7,7 +7,8 @@ name: Release APK
 #   1. Bump `version:` in pubspec.yaml
 #   2. git tag v0.1.0 && git push origin v0.1.0
 # The tagged run attaches einkreader-v0.1.0.apk to the release at
-# https://github.com/xdamman/einkreader/releases/latest
+# https://github.com/kiinami/einkreader/releases/latest and GitHub writes the
+# release notes from the commit history.
 #
 # A manual run (workflow_dispatch) only uploads the APK as a build artifact.
 
@@ -26,19 +27,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      # Every release is documented: a minor version (X.Y.0) by its entry at
-      # einkreader.app/changelog (site/data/changelog.json), a patch by its
-      # notes in site/data/changelog-next.json, published with the next minor.
-      - name: Check the changelog has this version
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          case "$version" in *.0) file=site/data/changelog.json ;; *) file=site/data/changelog-next.json ;; esac
-          if ! python3 -c "import json,sys; sys.exit(0 if any(e.get('version') == sys.argv[1] for e in json.load(open(sys.argv[2]))) else 1)" "$version" "$file"; then
-            echo "::error::v$version has no entry in $file"
-            exit 1
-          fi
 
       - uses: actions/setup-java@v4
         with:
@@ -232,11 +220,6 @@ jobs:
             dist/*.apk
             dist/*.aab
 
-      # Feedback replies link to this page: what changed, and the download.
-      - name: Write release notes
-        if: startsWith(github.ref, 'refs/tags/')
-        run: python3 tool/release_notes.py "${GITHUB_REF_NAME}" > dist/notes.md
-
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
@@ -244,5 +227,5 @@ jobs:
           files: |
             dist/*.apk
             dist/*.aab
-          body_path: dist/notes.md
+          generate_release_notes: true
           fail_on_unmatched_files: true

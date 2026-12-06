@@ -34,7 +34,7 @@ class UpdateInfo {
 /// self-update for a sideloaded app — this only surfaces the new version and a
 /// direct download link; installing still goes through the system installer.
 class UpdateService {
-  static const repo = 'xdamman/einkreader';
+  static const repo = 'kiinami/einkreader';
 
   final http.Client _client;
 

@@ -41,7 +41,7 @@ class ArchiveStore {
 
   static const _maxBytes = 200 * 1024;
   static const _userAgent =
-      'Mozilla/5.0 (compatible; einkreader/0.1; +https://github.com/xdamman/einkreader)';
+      'Mozilla/5.0 (compatible; einkreader/0.1; +https://github.com/kiinami/einkreader)';
 
   /// Matches a Markdown image: `![alt](url "optional title")`.
   static final _imageMarkdown =

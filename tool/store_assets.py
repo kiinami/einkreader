@@ -2,18 +2,18 @@
 """Refreshes the Google Play assets in store/ from their sources, in the
 formats Play accepts.
 
-  icon          <- site/public/brand/icon-square-512.png (brand kit)
-  feature       <- site/public/brand/play-feature-graphic.png (brand kit)
+  icon          <- store/brand/icon-square-512.png
+  feature       <- store/brand/play-feature-graphic.png
   screenshots   <- test/screenshots/goldens/*_{phone,tablet}.png
 
 Play rules applied: feature graphic and screenshots are 24-bit PNG (no
 transparency), and a screenshot's long side is at most twice its short
 side (phone captures are cropped at the bottom).
 
-Regenerate the sources first when the UI or brand changed:
+The two source PNGs live in store/brand/. Regenerate the screenshot sources
+first when the UI changed:
   flutter test test/screenshots/screenshot_test.dart --update-goldens \
     --dart-define=screenshots=true
-  (cd site && node scripts/build-brand.mjs)
 Then:  python3 tool/store_assets.py
 """
 import shutil
@@ -23,7 +23,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 STORE = ROOT / "store"
-BRAND = ROOT / "site/public/brand"
+BRAND = ROOT / "store/brand"
 GOLDENS = ROOT / "test/screenshots/goldens"
 PHONE = ["home_phone", "reader_phone"]
 TABLET = ["home_tablet", "reader_tablet", "read_tablet", "highlights_tablet",

@@ -100,12 +100,11 @@ class _RelaySettingsState extends State<RelaySettings> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Text(
-          'Relays are small independent servers that carry your public '
-          'profile and anything you choose to share (and they serve your '
-          'Nostr bookmarks, if configured). Nothing is sent to them until '
-          'you share. Several relays give redundancy: if one is down, the '
-          'others still deliver. Removing every relay restores the '
-          'defaults.',
+          'Relays are small independent servers that serve your Nostr '
+          'sources — the notes, long reads and bookmarks behind the public '
+          'key you added. The app only reads from them. Several relays give '
+          'redundancy: if one is down, the others still deliver. Removing '
+          'every relay restores the defaults.',
           style: TextStyle(fontSize: 14),
         ),
         const SizedBox(height: 8),

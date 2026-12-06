@@ -603,7 +603,7 @@ Run: `flutter analyze && flutter test`
 Expected: PASS.
 
 ```bash
-git add -A lib tool .github README.md store docs PRIVACY.md site infra
+git add -A lib tool .github README.md store docs test PRIVACY.md site infra
 git commit -m "Delete the website and infra; point releases at this fork"
 ```
 

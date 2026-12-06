@@ -12,7 +12,7 @@ Everything is downloaded while you're online and stored locally in SQLite, so th
 
 ## Download
 
-**[⬇️ Download the latest Android APK](https://github.com/xdamman/einkreader/releases/latest)** — grab the `einkreader-*.apk` asset from the most recent release, copy it to your e-ink tablet (or phone) and open it to install.
+**[⬇️ Download the latest Android APK](https://github.com/kiinami/einkreader/releases/latest)** — grab the `einkreader-*.apk` asset from the most recent release, copy it to your e-ink tablet (or phone) and open it to install.
 
 You may need to allow "install from unknown sources" the first time. The APK is built and published automatically by [GitHub Actions](.github/workflows/release.yml) on every tagged release, and is signed so that older/locked-down e-ink firmwares (which reject v2/v3-only signatures) accept it.
 

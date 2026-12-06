@@ -29,7 +29,7 @@ don't trust "it built fine":
 ```bash
 # grab the published asset
 curl -sL -o einkreader.apk \
-  "$(curl -sL https://api.github.com/repos/xdamman/einkreader/releases/latest \
+  "$(curl -sL https://api.github.com/repos/kiinami/einkreader/releases/latest \
      | grep browser_download_url | grep '\.apk' | head -1 | cut -d'"' -f4)"
 
 # 1. signatures — v1 MUST be true.
@@ -198,10 +198,10 @@ certificate `SHA-256` (`8fdf1f…`) — so a key regression can't ship silently.
 
 ```bash
 base64 -i ~/.android/debug.keystore | pbcopy   # keystore, base64-encoded
-gh secret set ANDROID_KEYSTORE_BASE64 --repo xdamman/einkreader   # paste it
-gh secret set ANDROID_KEYSTORE_PASSWORD --repo xdamman/einkreader --body android
-gh secret set ANDROID_KEY_ALIAS       --repo xdamman/einkreader --body androiddebugkey
-gh secret set ANDROID_KEY_PASSWORD    --repo xdamman/einkreader --body android
+gh secret set ANDROID_KEYSTORE_BASE64 --repo kiinami/einkreader   # paste it
+gh secret set ANDROID_KEYSTORE_PASSWORD --repo kiinami/einkreader --body android
+gh secret set ANDROID_KEY_ALIAS       --repo kiinami/einkreader --body androiddebugkey
+gh secret set ANDROID_KEY_PASSWORD    --repo kiinami/einkreader --body android
 ```
 
 (The debug keystore's password is the well-known `android` / alias

@@ -143,7 +143,7 @@ class SyncService {
   bool autoSyncOnLaunch = true;
 
   static const _userAgent =
-      'Mozilla/5.0 (compatible; einkreader/0.1; +https://github.com/xdamman/einkreader)';
+      'Mozilla/5.0 (compatible; einkreader/0.1; +https://github.com/kiinami/einkreader)';
 
   /// Most sources fetched at once. Each does an HTTP request plus image
   /// downloads, so this is kept modest to spare low-power e-ink devices.

@@ -2,6 +2,10 @@ import 'package:einkreader/services/update_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('self-update points at this fork', () {
+    expect(UpdateService.repo, 'kiinami/einkreader');
+  });
+
   group('isVersionNewer', () {
     test('detects a newer release', () {
       expect(isVersionNewer('0.1.4', '0.1.3'), isTrue);

@@ -10,8 +10,7 @@ in the Play Console and in two GitHub secrets.
 | Package name | `com.xlcollective.einkreader` (the `play` build flavor) |
 | What to upload | `einkreader-vX.Y.Z-play.aab`, attached to every GitHub release |
 | Target API | 36 (Android 16) — required since Aug 31, 2026 |
-| Privacy policy | https://einkreader.app/privacy |
-| Delete-account URL | https://einkreader.app/delete-account |
+| Privacy policy | https://github.com/kiinami/einkreader/blob/main/PRIVACY.md |
 | Listing, data safety, rating | `listing.md` |
 | Icon, feature graphic, screenshots | this folder (`python3 tool/store_assets.py` refreshes them) |
 
@@ -37,7 +36,7 @@ installed side by side (each with its own library).
    `feature_graphic.png`, `screenshots/phone/*` and `screenshots/tablet/*`.
 3. **App content**: privacy policy URL; data safety (table in
    `listing.md`); content rating (Everyone); target audience 18+ (or
-   13+); no ads; news app declaration: No; account deletion URL.
+   13+); no ads; news app declaration: No.
 4. **Play App Signing**: accept Google-managed signing on first upload.
 5. **Personal developer account?** New personal accounts must run a
    **closed test with at least 12 testers for 14 days** before
@@ -51,17 +50,6 @@ installed side by side (each with its own library).
    `einkreader-vX.Y.Z-play.aab` from it.
 3. Play Console → the track → Create release → upload the `.aab` → paste
    release notes (template in `listing.md`) → review → roll out.
-4. Once it reaches Production, post a release note on Nostr from the
-   official account: everything since the last version that got one, with
-   screenshots of what changed (their URLs at the end of the text). The
-   app lists it under Feedback → Release notes, which counts only the
-   maintainers' accounts.
-
-   ```sh
-   python3 tool/nostr_release_note.py X.Y.Z --since <last noted> > note.txt
-   # add the screenshot URLs at the end of note.txt, then
-   nostr post --tags "$(python3 tool/nostr_release_note.py X.Y.Z --tags)" < note.txt
-   ```
 
 versionCode comes from `pubspec.yaml` (`+N`), so every tag gets a new,
 higher code automatically.

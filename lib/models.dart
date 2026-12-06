@@ -340,22 +340,20 @@ class Article {
       );
 }
 
-/// An outgoing event that couldn't be sent yet (offline, API error) waiting
-/// for a retry: a tweet, or a signed Nostr event (profile update, shared
-/// highlight).
+/// A tweet that couldn't be sent yet (offline, API error) waiting for a
+/// retry.
 class OutboxItem {
-  /// 'tweet' or 'nostr'.
+  /// The `kind`/`payload` columns survive for compatibility with older
+  /// databases; outbox items are tweets now, so `kind` stays `'tweet'`.
   final String kind;
   final int? id;
 
-  /// The tweet body, or a human-readable description for nostr events.
+  /// The tweet body.
   final String text;
   final String? quoteTweetId;
 
-  /// The signed Nostr event as JSON (kind 'nostr'; signed events can be
-  /// re-sent as-is at any time), the email (kind 'email'), or the quoted
-  /// post (kind 'tweet', a QuotedTweet, so a refused quote can become a
-  /// screenshot).
+  /// The quoted post (a QuotedTweet), so a refused quote can become a
+  /// screenshot.
   final String? payload;
   final int createdAt;
   final int attempts;

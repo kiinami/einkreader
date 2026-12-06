@@ -74,9 +74,9 @@ class NostrService {
     'wss://relay.primal.net',
   ];
 
-  /// Relays that index profiles (kind 0): queried for profile lookups and
-  /// sent our own profile updates, so names and avatars resolve even when
-  /// someone's profile never reached the general relays.
+  /// Relays that index profiles (kind 0): queried for profile lookups, so
+  /// names and avatars resolve even when someone's profile never reached the
+  /// general relays.
   static const profileRelays = [
     'wss://purplepag.es',
     'wss://relay.nos.social',

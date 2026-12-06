@@ -35,7 +35,7 @@ enum SettingsSection {
       Icons.chrome_reader_mode_outlined),
   sources('Sources', 'Feeds and folders', Icons.rss_feed),
   plugins('Plugins', 'Twitter bookmarks & sharing', Icons.extension_outlined),
-  relays('Nostr relays', 'Where shares are published', Icons.dns_outlined),
+  relays('Nostr relays', 'Where your Nostr sources are read', Icons.dns_outlined),
   storage('Storage', 'Where your library lives', Icons.folder_open),
   backup('Backup', 'Save and restore everything', Icons.backup_outlined),
   developer('Developer', 'Debug tools and updates', Icons.code),
