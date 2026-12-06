@@ -1,9 +1,6 @@
 import 'dart:async';
-import 'dart:ui' as ui;
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -19,7 +16,6 @@ import '../widgets/notice.dart';
 import '../widgets/page_breaks.dart';
 import '../widgets/share_note_dialog.dart';
 import 'article_list_screen.dart';
-import 'feedback_screen.dart';
 
 /// Reader screen. Select any text and choose "Highlight" from the selection
 /// menu to save it; saved highlights are painted inline with a grey wash and
@@ -48,11 +44,6 @@ class ArticleScreen extends StatefulWidget {
 class _ArticleScreenState extends State<ArticleScreen> {
   final _db = AppDatabase.instance;
 
-  /// Tap target of the "Leave a feedback" link at the end of the article.
-  final _feedbackTap = TapGestureRecognizer();
-
-  /// Wraps the whole screen, for the screenshot attached to feedback.
-  final _screenKey = GlobalKey();
   Article? _article;
 
   /// The article this one was saved from (via a tapped link), for the
@@ -386,7 +377,6 @@ class _ArticleScreenState extends State<ArticleScreen> {
     _scroll.dispose();
     _page.dispose();
     _cover.dispose();
-    _feedbackTap.dispose();
     super.dispose();
   }
 
@@ -849,9 +839,7 @@ class _ArticleScreenState extends State<ArticleScreen> {
 
     final content = MarkdownView.trimEdgeRules(_renderedContent);
 
-    return RepaintBoundary(
-      key: _screenKey,
-      child: Scaffold(
+    return Scaffold(
       appBar: AppBar(
         title: Text(
             _originLabel == null
@@ -895,13 +883,6 @@ class _ArticleScreenState extends State<ArticleScreen> {
                 child: const ListTile(
                   leading: Icon(Icons.refresh),
                   title: Text('Reload'),
-                ),
-              ),
-              PopupMenuItem(
-                value: () => _leaveFeedback(article),
-                child: const ListTile(
-                  leading: Icon(Icons.feedback_outlined),
-                  title: Text('Send feedback'),
                 ),
               ),
             ],
@@ -1075,13 +1056,12 @@ class _ArticleScreenState extends State<ArticleScreen> {
         ),
       ),
       bottomNavigationBar: _reading.paginated ? _pageBar() : null,
-      ),
     );
   }
 
-  /// Everything after the article's text: favorite and share, "More from"
-  /// the feed's latest unread articles (new ones bold, as in the feed, each
-  /// with its date), then the feedback link.
+  /// Everything after the article's text: favorite and share, then "More
+  /// from" the feed's latest unread articles (new ones bold, as in the feed,
+  /// each with its date).
   List<Widget> _articleEnd(Article article) {
     final more = _moreFromFeed;
     return [
@@ -1092,7 +1072,6 @@ class _ArticleScreenState extends State<ArticleScreen> {
         for (final a in more) _dateRightRow(a),
         _seeAllLink(),
       ],
-      _feedbackLine(article),
     ];
   }
 
@@ -1206,33 +1185,6 @@ class _ArticleScreenState extends State<ArticleScreen> {
     if (mounted) _load();
   }
 
-  /// Feedback about the app, kept quiet: a question, then a link prefilled
-  /// with this article's link and a screenshot of the page (e.g. "this
-  /// page didn't parse").
-  Widget _feedbackLine(Article article) => Padding(
-        padding: const EdgeInsets.only(top: 36),
-        child: Center(
-          // One text run (not an embedded widget) so the link is exactly
-          // the size of the sentence around it.
-          child: Text.rich(
-            TextSpan(
-              text: 'How was your reading experience?\n',
-              children: [
-                TextSpan(
-                  text: 'Leave a feedback to improve einkreader',
-                  style:
-                      const TextStyle(decoration: TextDecoration.underline),
-                  recognizer: _feedbackTap
-                    ..onTap = () => _leaveFeedback(article),
-                ),
-              ],
-            ),
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 16, height: 1.4),
-          ),
-        ),
-      );
-
   Future<void> _openMore(Article more) async {
     final ids = [for (final a in _moreFromFeed) a.id!];
     await Navigator.of(context).push(MaterialPageRoute(
@@ -1289,23 +1241,6 @@ class _ArticleScreenState extends State<ArticleScreen> {
           );
         },
       );
-
-  /// Captures the page as it looks right now (before the form covers it)
-  /// and opens the feedback form with it and the article's link.
-  Future<void> _leaveFeedback(Article article) async {
-    Uint8List? shot;
-    try {
-      final boundary = _screenKey.currentContext?.findRenderObject()
-          as RenderRepaintBoundary?;
-      final image = await boundary?.toImage();
-      final data = await image?.toByteData(format: ui.ImageByteFormat.png);
-      shot = data?.buffer.asUint8List();
-    } catch (_) {
-      // No screenshot is fine: the form works without one.
-    }
-    if (!mounted) return;
-    await openNewFeedback(context, url: article.url, screenshot: shot);
-  }
 }
 
 /// "Text size  A−  A+" at the top of the article menu. Not a regular item:

@@ -102,12 +102,8 @@ void main() {
     expect(find.text('elsewhere'), findsNothing);
     // Every listed article shows its date.
     expect(find.textContaining('Jan 1, 1970'), findsNWidgets(5));
-    // The feedback link sits on its own line, after the question.
-    expect(
-        find.textContaining('How was your reading experience?\n'
-            'Leave a feedback',
-            findRichText: true),
-        findsOneWidget);
+    // The feedback link is gone: no feedback entry point under the article.
+    expect(find.textContaining('Leave a feedback'), findsNothing);
 
     await tester.tap(find.text('story 5'));
     await settle(tester);

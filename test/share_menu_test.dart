@@ -63,8 +63,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('the article menu holds text size, share, reprocess and '
-      'feedback; text size steps without closing it', (tester) async {
+  testWidgets('the article menu holds text size, share and reprocess; '
+      'no feedback', (tester) async {
     await tester.pumpWidget(MaterialApp(
       theme: buildEinkTheme(),
       home: ArticleScreen(articleId: articleId),
@@ -77,16 +77,17 @@ void main() {
 
     await tester.tap(find.byTooltip('More'));
     await settle(tester);
-    for (final item in ['Text size', 'Share', 'Reload', 'Send feedback']) {
+    for (final item in ['Text size', 'Share', 'Reload']) {
       expect(find.text(item), findsOneWidget);
     }
+    expect(find.text('Send feedback'), findsNothing);
     final before = ReadingSettings.instance.prefs.value.fontSize;
     await tester.tap(find.byTooltip('Larger text'));
     await tester.pump();
     await tester.tap(find.byTooltip('Larger text'));
     await settle(tester);
     expect(ReadingSettings.instance.prefs.value.fontSize, before + 4);
-    expect(find.text('Send feedback'), findsOneWidget,
+    expect(find.text('Share'), findsOneWidget,
         reason: 'still open for another step');
     await tester.tap(find.byTooltip('Smaller text'));
     await settle(tester);

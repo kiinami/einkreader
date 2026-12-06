@@ -87,6 +87,7 @@ void main() {
       home: HomeScreen(key: key),
     ));
     await settle(tester);
+    expect(find.byTooltip('Feedback'), findsNothing);
   }
 
   testWidgets('Read tab: per-source chips with counts filter the list',
