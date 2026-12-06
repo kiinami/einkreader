@@ -34,7 +34,7 @@ enum SettingsSection {
   reading('Reading', 'Text size, font, margins, page turns',
       Icons.chrome_reader_mode_outlined),
   sources('Sources', 'Feeds and folders', Icons.rss_feed),
-  plugins('Plugins', 'Twitter & Email', Icons.extension_outlined),
+  plugins('Plugins', 'Twitter bookmarks & sharing', Icons.extension_outlined),
   relays('Nostr relays', 'Where shares are published', Icons.dns_outlined),
   storage('Storage', 'Where your library lives', Icons.folder_open),
   backup('Backup', 'Save and restore everything', Icons.backup_outlined),
@@ -65,7 +65,6 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _developerMode = false;
   bool _twitterPluginOn = false;
-  bool _emailPluginOn = false;
 
   late final _updates = widget.updateService ?? UpdateService();
   UpdateInfo? _update;
@@ -105,7 +104,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final developerMode = await AppLogService.instance.isDeveloperModeEnabled();
     final archiveDir = await ArchiveStore.instance.baseDir();
     final twitterOn = await PluginService.instance.twitterOn;
-    final emailOn = await PluginService.instance.emailOn;
     final lastBackup = await _backupService.lastBackup();
     if (!mounted) return;
     setState(() {
@@ -114,7 +112,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _archiveDir = archiveDir;
       _customArchiveDir = prefs.getString(ArchiveStore.dirPrefKey) != null;
       _twitterPluginOn = twitterOn;
-      _emailPluginOn = emailOn;
     });
     if (developerMode && _update == null) _checkForUpdate();
   }
@@ -555,18 +552,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           on: _twitterPluginOn,
           onChanged: (v) async {
             await PluginService.instance.setTwitterOn(v);
-            _load();
-          },
-        ),
-        const SizedBox(height: 10),
-        _PluginCard(
-          title: '✉ Email',
-          description: 'Send anything to your @einkreader.app address '
-              'to read it · one-tap shares from your address',
-          enabled: true,
-          on: _emailPluginOn,
-          onChanged: (v) async {
-            await PluginService.instance.setEmailOn(v);
             _load();
           },
         ),

@@ -56,21 +56,16 @@ class _SourcesScreenState extends State<SourcesScreen> {
         SourceType.nostrNotes => Icons.notes,
         SourceType.nostrLongReads => Icons.article_outlined,
         SourceType.savedLinks => Icons.link,
-        SourceType.email => Icons.email_outlined,
       };
 
   @override
   Widget build(BuildContext context) {
-    // The Inbox first, then folders (each with its sources indented), then
-    // top-level sources; everything else alphabetical so the list keeps a
-    // stable, memorable layout.
+    // Folders (each with its sources indented), then top-level sources;
+    // everything else alphabetical so the list keeps a stable, memorable
+    // layout.
     final sorted = [..._sources]..sort(
         (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
     final entries = <Widget>[];
-    for (final inbox in sorted.where((s) => s.type == SourceType.email)) {
-      entries.add(_sourceTile(inbox, indented: false));
-    }
-    sorted.removeWhere((s) => s.type == SourceType.email);
     for (final folder in _folders) {
       final members = sorted.where((s) => s.folderId == folder.id).toList();
       entries.add(_folderTile(folder, members));
@@ -235,13 +230,11 @@ class _SourcesScreenState extends State<SourcesScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           _sourceMenu(source),
-          // The built-in Inbox can't be removed (it would come right back).
-          if (source.type != SourceType.email)
-            IconButton(
-              tooltip: 'Remove ${source.title}',
-              icon: const Icon(Icons.delete_outline),
-              onPressed: () => _confirmDelete(source),
-            ),
+          IconButton(
+            tooltip: 'Remove ${source.title}',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => _confirmDelete(source),
+          ),
         ],
       ),
       onTap: () async {

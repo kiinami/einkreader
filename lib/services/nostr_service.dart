@@ -332,18 +332,6 @@ class NostrService {
   }
 
   /// A followed profile's recent short notes (kind 1), replies excluded.
-  /// The raw kind-9802 highlight events a pubkey has published — what the
-  /// public profile page renders; used to reconcile the local Shared
-  /// record with the relays.
-  Future<List<Map<String, dynamic>>> fetchHighlightEvents(
-      String pubkeyHex) async {
-    return _query({
-      'kinds': [9802],
-      'authors': [pubkeyHex],
-      'limit': 100,
-    });
-  }
-
   Future<List<NostrItem>> fetchAuthorNotes(String npub) async {
     final pubkey = decodeNpub(npub);
     final events = await _query({
@@ -521,63 +509,12 @@ class NostrService {
     } catch (_) {
       // Relay unreachable; other relays may still answer.
     } finally {
-      // Never await the close (see _publishTo): it can hang on a socket
-      // that never finished connecting.
+      // Never await the close: it can hang on a socket that never finished
+      // connecting.
       try {
         unawaited(channel?.sink.close());
       } catch (_) {}
     }
     return events;
-  }
-
-  /// Sends an already-signed event to every default relay and returns how
-  /// many accepted it. Signing lives in ProfileService — this service never
-  /// touches keys.
-  Future<int> publish(Map<String, dynamic> event,
-      {Duration timeout = const Duration(seconds: 8)}) async {
-    // Profile updates also go to the profile-indexing relays.
-    final targets = event['kind'] == 0
-        ? await _profileQueryRelays()
-        : await relays();
-    final results = await Future.wait(
-        targets.map((relay) => _publishTo(relay, event, timeout)));
-    return results.where((ok) => ok).length;
-  }
-
-  Future<bool> _publishTo(
-      String relay, Map<String, dynamic> event, Duration timeout) async {
-    WebSocketChannel? channel;
-    try {
-      channel = WebSocketChannel.connect(Uri.parse(relay));
-      await channel.ready.timeout(timeout);
-      final accepted = Completer<bool>();
-      final sub = channel.stream.listen((message) {
-        try {
-          final decoded = jsonDecode(message as String) as List;
-          if (decoded[0] == 'OK' &&
-              decoded[1] == event['id'] &&
-              !accepted.isCompleted) {
-            accepted.complete(decoded[2] == true);
-          }
-        } catch (_) {/* ignore malformed relay messages */}
-      }, onError: (Object _) {
-        if (!accepted.isCompleted) accepted.complete(false);
-      }, onDone: () {
-        if (!accepted.isCompleted) accepted.complete(false);
-      });
-      channel.sink.add(jsonEncode(['EVENT', event]));
-      final ok =
-          await accepted.future.timeout(timeout, onTimeout: () => false);
-      await sub.cancel();
-      return ok;
-    } catch (_) {
-      return false;
-    } finally {
-      // Never await the close: on a socket that never finished connecting
-      // it can hang forever, freezing the publish (and whoever awaits it).
-      try {
-        unawaited(channel?.sink.close());
-      } catch (_) {}
-    }
   }
 }

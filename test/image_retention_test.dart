@@ -180,7 +180,7 @@ void main() {
     expect(storedImages(), isEmpty);
   });
 
-  test('inbox articles keep their images, and get them at sync', () async {
+  test('saved links keep their images, and get them at sync', () async {
     final inbox = await source('Saved', type: SourceType.savedLinks);
     final saved = await article(
         inbox,

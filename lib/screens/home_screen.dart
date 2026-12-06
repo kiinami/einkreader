@@ -8,14 +8,11 @@ import '../models.dart';
 import '../services/app_log.dart';
 import '../services/archive_store.dart';
 import '../services/outbox_service.dart';
-import '../services/plugin_service.dart';
-import '../services/profile_service.dart';
 import '../services/share_service.dart';
 import '../services/sync_service.dart';
 import '../widgets/article_feed.dart';
 import '../widgets/clipboard_link_prompt.dart';
 import '../widgets/highlight_list.dart';
-import '../widgets/inbox_header.dart';
 import '../widgets/notice.dart';
 import '../widgets/resume_reading.dart';
 import '../widgets/reconnect_twitter.dart';
@@ -62,9 +59,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Sentinel for the collapsed "Others" author chip.
   static const _othersAuthor = '__others__';
 
-  /// Sentinel for the Inbox's "Other senders" chip: emails from senders
-  /// not accepted yet, waiting for Accept / Delete.
-  static const _requestsAuthor = '__requests__';
   List<Article> _articles = [];
   List<Highlight> _highlights = [];
 
@@ -82,13 +76,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// scrolled out of view can still be reached.
   final _chipDragPointer = ValueNotifier<Offset?>(null);
 
-  /// The built-in Inbox (content emailed to name@einkreader.app): always
-  /// in the chip strip, even empty, so its address is easy to find. Null
-  /// when the Email plugin is off.
-  int? _inboxSourceId;
-
-  /// Whether a sync has anything to do: a source to refresh, or an Inbox
-  /// address to fetch email for. Without either the sync icon is hidden.
+  /// Whether a sync has anything to do: a source to refresh. Without one the
+  /// sync icon is hidden.
   bool _hasSomethingToSync = false;
   Map<int, String> _sourceTitles = {};
 
@@ -243,14 +232,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     _loading = true;
     try {
-      final inbox =
-          await PluginService.instance.emailActive
-              ? await _db.ensureEmailSource()
-              : null;
-      final hasInboxAddress =
-          inbox != null &&
-          await ProfileService.instance.enabled &&
-          await ProfileService.instance.nip05Address != null;
       final articles = await _db.getArticles(withContent: false, limit: null);
       final highlights = await _db.getHighlights();
       final sources = await _db.getSources();
@@ -267,13 +248,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _highlights = highlights;
         _sources = sources;
         _folders = folders;
-        _inboxSourceId = inbox?.id;
         _hasSomethingToSync =
-            hasInboxAddress ||
-            sources.any(
-              (s) =>
-                  s.type != SourceType.email && s.type != SourceType.savedLinks,
-            );
+            sources.any((s) => s.type != SourceType.savedLinks);
         _sourceTitles = {for (final s in sources) s.id!: s.title};
         _developerMode = developerMode;
         _everLoaded = true;
@@ -529,12 +505,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     // A tweet refused for auth reasons says "reconnect Twitter": offer the
     // button right here rather than sending the reader to find it.
-    final offerReconnect = items.any(
-      (item) =>
-          item.kind != 'nostr' &&
-          item.kind != 'email' &&
-          needsTwitterReconnect(item.lastError),
-    );
+    final offerReconnect =
+        items.any((item) => needsTwitterReconnect(item.lastError));
     final choice = await showDialog<String>(
       context: context,
       builder:
@@ -549,11 +521,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   for (final item in items)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        item.kind == 'nostr'
-                            ? Icons.cell_tower
-                            : Icons.alternate_email,
-                      ),
+                      leading: const Icon(Icons.alternate_email),
                       title: Text(
                         item.text,
                         maxLines: 2,
@@ -835,10 +803,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         unread[article.sourceId] = (unread[article.sourceId] ?? 0) + 1;
       }
     }
-    // The always-present Inbox alone doesn't count as "has sources".
-    final inboxId = _inboxSourceId;
-    if (_sourceTitles.keys.every((id) => id == inboxId) &&
-        !total.containsKey(inboxId)) {
+    if (_sourceTitles.isEmpty) {
       return _EmptySourcesView(
         onAdd: _openAddSource,
         onSuggested: _addSuggestedSources,
@@ -856,15 +821,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     final folderOf = {for (final s in _sources) s.id!: s.folderId};
     final topSources =
-        {
-            ...total.keys,
-            if (inboxId != null) inboxId,
-          }.where((id) => folderOf[id] == null).map(filterFor).toList()
+        total.keys
+            .where((id) => folderOf[id] == null)
+            .map(filterFor)
+            .toList()
           ..sort(compareFilters);
-    // The Inbox leads, right after All (before folders); the rest stay
-    // alphabetical.
-    final inboxFilter = topSources.where((f) => f.id == inboxId).firstOrNull;
-    if (inboxFilter != null) topSources.remove(inboxFilter);
 
     // A folder appears once any of its sources has articles; its counts
     // aggregate over its members.
@@ -890,9 +851,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     // Fall back to "All" if the selection no longer has any articles.
     final selectedId =
-        total.containsKey(_feedSourceId) || _feedSourceId == inboxId
-            ? _feedSourceId
-            : null;
+        total.containsKey(_feedSourceId) ? _feedSourceId : null;
     final selectedFolderId =
         folders.any((f) => f.id == _feedFolderId) ? _feedFolderId : null;
     var articles =
@@ -911,10 +870,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         selectedId == null
             ? null
             : _sources.where((s) => s.id == selectedId).firstOrNull;
-    // The Inbox likewise gets a row of senders.
-    final isInbox = selectedSource?.type == SourceType.email;
-    if (selectedSource != null &&
-        (selectedSource.type == SourceType.twitterBookmarks || isInbox)) {
+    if (selectedSource?.type == SourceType.twitterBookmarks) {
       final byAuthor = <String, ({int unread, int total})>{};
       for (final article in articles) {
         final author = article.author;
@@ -936,14 +892,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         };
         entries = entries.where((e) => e.value.total >= 2).toList();
       }
-      // Twitter accounts are alphabetical; Inbox senders come by how much
-      // they sent (most first), ties alphabetical.
-      entries.sort((a, b) {
-        if (isInbox && a.value.total != b.value.total) {
-          return b.value.total.compareTo(a.value.total);
-        }
-        return a.key.toLowerCase().compareTo(b.key.toLowerCase());
-      });
+      // Twitter accounts are alphabetical.
+      entries.sort(
+        (a, b) => a.key.toLowerCase().compareTo(b.key.toLowerCase()),
+      );
       authorRow = [
         for (final entry in entries)
           _AuthorFilter(
@@ -964,21 +916,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         );
       }
-      final requests = SyncService.instance.emailRequests;
-      if (isInbox && requests.isNotEmpty) {
-        authorRow.add(
-          _AuthorFilter(
-            name: _requestsAuthor,
-            label: 'Other senders',
-            unread: requests.length,
-          ),
-        );
-      }
       final selectedAuthor = _feedAuthor;
-      if (selectedAuthor == _requestsAuthor && isInbox && requests.isNotEmpty) {
-        // Requests aren't articles yet: the header lists them.
-        articles = const [];
-      } else if (selectedAuthor == _othersAuthor && othersSet.isNotEmpty) {
+      if (selectedAuthor == _othersAuthor && othersSet.isNotEmpty) {
         articles = articles.where((a) => othersSet.contains(a.author)).toList();
       } else if (selectedAuthor != null &&
           authorRow.any((a) => a.name == selectedAuthor)) {
@@ -995,7 +934,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _SourceFilterBar(
-          inbox: inboxFilter,
           folders: folders,
           sources: topSources,
           selectedId: selectedId,
@@ -1040,15 +978,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ? () => _reconnectTwitter(selectedSource)
                     : null,
           ),
-        if (isInbox)
-          InboxHeader(
-            // A new header when switching views, so it reloads.
-            key: ValueKey('inbox-${_feedAuthor == _requestsAuthor}'),
-            onChanged: _load,
-            showRequests:
-                _feedAuthor == _requestsAuthor &&
-                SyncService.instance.emailRequests.isNotEmpty,
-          ),
         // Catching up without pretending to have read: marks what this view
         // shows (all, a folder, a source or an author) as seen, so the
         // chips and bold titles only flag what arrives next.
@@ -1071,14 +1000,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           child: ArticleFeed(
             articles: articles,
             sourceTitles: _sourceTitles,
-            emptyMessage:
-                isInbox
-                    ? (_feedAuthor == _requestsAuthor &&
-                            SyncService.instance.emailRequests.isNotEmpty
-                        ? ''
-                        : 'Nothing in your Inbox yet.')
-                    : 'No articles yet.\n\nPull to sync, or manage sources '
-                        'in Settings.',
+            emptyMessage: 'No articles yet.\n\nPull to sync, or manage sources '
+                'in Settings.',
             onChanged: _load,
             onShown: (article) => _shownIds.add(article.id!),
           ),
@@ -1204,8 +1127,6 @@ class _AuthorFilter {
 /// chip to move them there, or on "All" to take them out of their folder;
 /// a chip that would take the drop is drawn inverted with a thick border.
 class _SourceFilterBar extends StatelessWidget {
-  /// The Inbox chip, placed first after "All" (before folders).
-  final _SourceFilter? inbox;
   final List<_FolderFilter> folders;
   final List<_SourceFilter> sources;
   final int? selectedId;
@@ -1239,7 +1160,6 @@ class _SourceFilterBar extends StatelessWidget {
   final ValueChanged<String?> onAuthorSelected;
 
   const _SourceFilterBar({
-    this.inbox,
     required this.folders,
     required this.sources,
     required this.selectedId,
@@ -1338,21 +1258,9 @@ class _SourceFilterBar extends StatelessWidget {
                       onTap: () => onSelected(null),
                     ),
               ),
-              if (inbox != null)
-                _SourceChip(
-                  label: inbox!.title,
-                  count: inbox!.unread,
-                  selected: selectedId == inbox!.id,
-                  syncing: syncingSourceIds.contains(inbox!.id),
-                  error: errorSourceIds.contains(inbox!.id),
-                  onTap: () => onSelected(inbox!.id),
-                ),
               for (final folder in folders)
                 _dropTarget(
-                  accepts:
-                      (id) =>
-                          id != inbox?.id &&
-                          !folder.members.any((m) => m.id == id),
+                  accepts: (id) => !folder.members.any((m) => m.id == id),
                   onDrop: (id) => onSourceMoved!(id, folder.id),
                   chip:
                       (highlighted) => _SourceChip(

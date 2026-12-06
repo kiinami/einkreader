@@ -66,9 +66,9 @@ class AppDatabase {
 
   Database? _db;
 
-  /// The profile whose data all scoped queries return. Set by
-  /// ProfileService whenever the active profile resolves or switches; the
-  /// legacy single profile is 'default'.
+  /// The profile whose data all scoped queries return. There is only the
+  /// legacy single profile, 'default'; the column lets scoped queries keep
+  /// their shape.
   String activeProfile = 'default';
 
   /// Subquery fragment limiting article rows to the active profile.
@@ -907,7 +907,7 @@ class AppDatabase {
   static const savedLinksUrl = 'local:saved-links';
 
   /// Local (non-fetchable) source urls carry the profile suffix so every
-  /// profile gets its own built-in Saved Links / Email source.
+  /// profile gets its own built-in Saved Links source.
   String _localUrl(String base) =>
       activeProfile == 'default' ? base : '$base#$activeProfile';
 
@@ -921,26 +921,6 @@ class AppDatabase {
     return insertSource(Source(
       type: SourceType.savedLinks,
       title: 'Saved Links',
-      url: url,
-      createdAt: DateTime.now().millisecondsSinceEpoch,
-    ));
-  }
-
-  /// The built-in source holding emails sent to name@einkreader.app,
-  /// created on first use.
-  /// The built-in Inbox: content emailed to name@einkreader.app. (Named
-  /// "Email" before it became a visible, always-present category.)
-  Future<Source> ensureEmailSource() async {
-    final url = _localUrl('local:email');
-    final existing = await getSourceByTypeAndUrl(SourceType.email, url);
-    if (existing != null) {
-      if (existing.title != 'Email') return existing;
-      await updateSourceTitle(existing.id!, 'Inbox');
-      return (await getSourceByTypeAndUrl(SourceType.email, url))!;
-    }
-    return insertSource(Source(
-      type: SourceType.email,
-      title: 'Inbox',
       url: url,
       createdAt: DateTime.now().millisecondsSinceEpoch,
     ));
@@ -1091,8 +1071,8 @@ class AppDatabase {
   }
 
   /// Every article with images stored on the device, and whether it keeps
-  /// them: it's in To read or the Inbox (emails, saved links), read,
-  /// favorited, highlighted, or opened since [openedSince] (ms).
+  /// them: it's a saved link, read, favorited, highlighted, or opened since
+  /// [openedSince] (ms).
   Future<List<({int id, String content, bool keep})>> articlesWithStoredImages(
       {required int openedSince}) async {
     final db = await database;
@@ -1100,7 +1080,7 @@ class AppDatabase {
       SELECT a.id, a.content_markdown,
         (a.read = 1 OR a.read_later = 1 OR a.favorite = 1
           OR COALESCE(a.scrolled_at, 0) > ?
-          OR s.type IN ('email', 'savedLinks')
+          OR s.type IN ('savedLinks')
           OR EXISTS (SELECT 1 FROM highlights h WHERE h.article_id = a.id))
           AS keep
       FROM articles a LEFT JOIN sources s ON s.id = a.source_id
@@ -1149,141 +1129,6 @@ class AppDatabase {
       changed++;
     }
     return changed;
-  }
-
-  // ------------------------------------------------------- profile import
-
-  /// Sources of a specific profile (for the import chooser) — unscoped by
-  /// the active profile on purpose.
-  Future<List<Source>> getSourcesOf(String profileId) async {
-    final db = await database;
-    final rows = await db.query('sources',
-        where: 'profile_id = ?',
-        whereArgs: [profileId],
-        orderBy: 'created_at ASC');
-    return rows.map(Source.fromMap).toList();
-  }
-
-  /// Copies feeds — and their articles and highlights, read state included —
-  /// from [fromProfile] into the ACTIVE profile. [onlySourceIds] narrows the
-  /// copy (the "customize" flow); null copies everything. Share history is
-  /// not copied: it belongs to the original profile. Returns the number of
-  /// sources imported.
-  Future<int> importProfileData({
-    required String fromProfile,
-    Set<int>? onlySourceIds,
-  }) async {
-    final db = await database;
-    final sources = await getSourcesOf(fromProfile);
-    var imported = 0;
-    for (final source in sources) {
-      if (onlySourceIds != null && !onlySourceIds.contains(source.id)) {
-        continue;
-      }
-      final newSourceId = await db.insert(
-        'sources',
-        source.toMap()
-          ..remove('id')
-          ..['profile_id'] = activeProfile,
-        conflictAlgorithm: ConflictAlgorithm.ignore,
-      );
-      if (newSourceId == 0) continue; // already imported earlier
-      imported++;
-      final articles = await db.query('articles',
-          where: 'source_id = ?', whereArgs: [source.id]);
-      for (final article in articles) {
-        final newArticleId = await db.insert(
-            'articles',
-            Map<String, Object?>.from(article)
-              ..remove('id')
-              ..['source_id'] = newSourceId);
-        final highlights = await db.query('highlights',
-            where: 'article_id = ?', whereArgs: [article['id']]);
-        for (final highlight in highlights) {
-          await db.insert(
-              'highlights',
-              Map<String, Object?>.from(highlight)
-                ..remove('id')
-                ..['article_id'] = newArticleId);
-        }
-      }
-    }
-    await AppLogService.instance.info(
-        'Profile: imported $imported source(s) from $fromProfile');
-    return imported;
-  }
-
-  // --------------------------------------------------------------- contacts
-
-  Future<List<Contact>> getContacts() async {
-    final db = await database;
-    final rows =
-        await db.query('contacts', orderBy: 'name COLLATE NOCASE ASC');
-    return rows.map(Contact.fromMap).toList();
-  }
-
-  Future<Contact> insertContact(Contact contact) async {
-    final db = await database;
-    final id = await db.insert('contacts', contact.toMap()..remove('id'));
-    return Contact.fromMap((await db.query('contacts',
-            where: 'id = ?', whereArgs: [id], limit: 1))
-        .first);
-  }
-
-  Future<void> deleteContact(int id) async {
-    final db = await database;
-    await db.delete('contacts', where: 'id = ?', whereArgs: [id]);
-  }
-
-  // ----------------------------------------------------------------- shares
-
-  Future<void> insertShare(Share share) async {
-    final db = await database;
-    await db.insert('shares', share.toMap()..remove('id'));
-  }
-
-  /// All shares newest-first, joined with their highlight and article for
-  /// the Shared column.
-  Future<List<Share>> getShares() async {
-    final db = await database;
-    final rows = await db.rawQuery('''
-      SELECT s.*, h.text AS highlight_text, h.comment AS highlight_comment,
-             a.title AS article_title, a.id AS article_id
-      FROM shares s
-      JOIN highlights h ON h.id = s.highlight_id
-      JOIN articles a ON a.id = h.article_id
-      JOIN sources src ON src.id = a.source_id
-      WHERE src.profile_id = ?
-      ORDER BY s.created_at DESC
-    ''', [activeProfile]);
-    return rows.map(Share.fromMap).toList();
-  }
-
-  /// Fills in the published event id on a profile share recorded before
-  /// the id was known (or reconciled from the relays).
-  Future<void> setProfileShareRef(int highlightId, String ref) async {
-    final db = await database;
-    await db.update(
-      'shares',
-      {'ref': ref},
-      where: "highlight_id = ? AND medium = 'profile' AND ref IS NULL",
-      whereArgs: [highlightId],
-    );
-  }
-
-  /// The published profile event id for this highlight, if it was ever
-  /// shared to the profile (used to build the quote permalink).
-  Future<String?> profileShareRef(int highlightId) async {
-    final db = await database;
-    final rows = await db.query(
-      'shares',
-      columns: ['ref'],
-      where: "highlight_id = ? AND medium IN ('profile','link') "
-          'AND ref IS NOT NULL',
-      whereArgs: [highlightId],
-      limit: 1,
-    );
-    return rows.isEmpty ? null : rows.first['ref'] as String?;
   }
 
   // ------------------------------------------------------------- highlights

@@ -122,6 +122,20 @@ void main() {
     expect(find.textContaining('Contact:'), findsNothing);
   });
 
+  testWidgets('Plugins offers X only; the Email plugin is gone',
+      (tester) async {
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+        theme: buildEinkTheme(), home: const SettingsScreen()));
+    await settle(tester);
+    await tester.tap(find.text('Plugins'));
+    await settle(tester);
+    expect(find.text('@ Twitter'), findsOneWidget);
+    expect(find.text('✉ Email'), findsNothing);
+  });
+
   testWidgets('the Reading section changes font, margins and paging',
       (tester) async {
     tester.view.physicalSize = const Size(1000, 1600);

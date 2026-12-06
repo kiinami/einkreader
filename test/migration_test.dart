@@ -139,12 +139,6 @@ void main() {
       await app.insertOutboxItem(const OutboxItem(
           kind: 'nostr', text: 'queued', payload: '{}', createdAt: 2));
       expect((await app.outboxItems()).single.kind, 'nostr');
-      await app.insertContact(const Contact(
-          name: 'Marc', address: 'marc@example.com', createdAt: 2));
-      final highlightId = (await app.getHighlights()).single.id!;
-      await app.insertShare(Share(
-          highlightId: highlightId, medium: 'profile', createdAt: 2));
-      expect((await app.getShares()).single.medium, 'profile');
       // v12: sources were rebuilt with profile_id — legacy rows landed in
       // the 'default' profile with their ids (and articles) intact, and
       // another profile can now hold the same feed url.

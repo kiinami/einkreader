@@ -88,6 +88,7 @@ void main() {
     ));
     await settle(tester);
     expect(find.byTooltip('Feedback'), findsNothing);
+    expect(find.text('Inbox'), findsNothing);
   }
 
   testWidgets('Read tab: per-source chips with counts filter the list',
