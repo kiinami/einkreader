@@ -7,7 +7,10 @@ no tracking, and nothing you read is stored on a server.
 
 Your feeds, articles, downloaded images, reading position, highlights and
 settings live in the app's storage on your device. The app keeps no
-server-side copy, and removing the app removes this local data.
+server-side copy, and removing the app removes this local data. The sideload
+build can keep the archive in a folder you choose, such as one synced by
+another app; removing einkreader does not necessarily delete those files, so
+remove them yourself if you want them gone.
 
 ## When the app uses the network
 
@@ -21,6 +24,8 @@ The app only contacts the network to do what you asked it to:
 - **Nostr relays** you configure, to read the public notes, bookmarks and
   reactions behind the public key (`npub`) you enter. The app never handles a
   private key.
+- **GitHub**, from the sideload build's update check, to ask the Releases API
+  whether a newer version exists. It sends no account information.
 
 ## Sharing
 

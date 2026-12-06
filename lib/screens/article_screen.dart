@@ -656,7 +656,7 @@ class _ArticleScreenState extends State<ArticleScreen> {
   }
 
   /// Bottom-of-article shortcut: all highlights combined in the share
-  /// overlay (one tweet / email with every quote, each on the profile).
+  /// overlay (one tweet / email with every quote).
   Future<void> _shareAllHighlights() async {
     final article = _article;
     if (article == null || _highlights.isEmpty) return;
@@ -786,7 +786,7 @@ class _ArticleScreenState extends State<ArticleScreen> {
     final article = _article;
     if ((action == 'note' || action == 'share') && article != null) {
       // One merged overlay for both: a note stays private unless a channel
-      // is checked — "Share…" just pre-checks the profile.
+      // is checked — "Share…" just pre-checks Twitter.
       await ShareNoteDialog.open(context,
           article: article,
           highlight: highlight,
@@ -1100,8 +1100,8 @@ class _ArticleScreenState extends State<ArticleScreen> {
         onPressed: _toggleFavorite,
       );
 
-  // With highlights, one tap shares them all combined (profile / Twitter /
-  // email); without, the regular article share menu.
+  // With highlights, one tap shares them all combined (Twitter / email);
+  // without, the regular article share menu.
   String get _shareLabel => _highlights.isEmpty
       ? 'Share'
       : 'Share your ${_highlights.length} '

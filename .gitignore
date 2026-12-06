@@ -48,6 +48,5 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
-test/screenshots/demo/
 test/screenshots/failures/
 /android/play-key.properties

@@ -194,6 +194,11 @@ The signing job in `release.yml` fails a tagged build if the keystore secret is
 missing, and the verify step fails if the APK isn't signed with the expected
 certificate `SHA-256` (`8fdf1f…`) — so a key regression can't ship silently.
 
+**Fork note:** `EXPECTED_CERT_SHA256` and `EXPECTED_UPLOAD_SHA256` in
+`.github/workflows/release.yml` are the upstream project's key digests. Replace
+them with your own (or move them to repository variables) as soon as the fork
+signs with its own keystore, or every tagged build fails the verify step.
+
 ### Setting up the signing secrets (one-time)
 
 ```bash

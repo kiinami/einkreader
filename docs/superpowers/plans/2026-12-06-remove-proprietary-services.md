@@ -663,6 +663,15 @@ python3 tool/store_assets.py
 
 Expected: `icon_512.png`, `feature_graphic.png` and `store/screenshots/**` refresh.
 
+- [ ] **Step 3b: Apply the carried documentation/comment polish**
+
+- `PRIVACY.md`: qualify that with the sideload build's user-chosen archive folder, removing the app does not necessarily delete those files; add the GitHub update check to the list of network contacts.
+- `docs/android-release.md`: add a note that `EXPECTED_CERT_SHA256` / `EXPECTED_UPLOAD_SHA256` in `.github/workflows/release.yml` must be replaced (or moved to repo variables) when the fork uses its own signing keys.
+- `lib/services/nostr_service.dart`: remove the stale "see `_publishTo`" comment.
+- `lib/screens/article_screen.dart`: remove the "each on the profile" comment.
+- `.gitignore`: delete the now-unused `test/screenshots/demo/` line.
+- `store/listing.md`: remove the upstream-era "rejected 0.6.10" note.
+
 - [ ] **Step 4: Run the complete verification**
 
 ```bash
@@ -677,17 +686,20 @@ Expected: PASS.
 rg -n "einkreader\\.app|ProfileService|FeedbackService|SourceType\\.email|ensureEmailSource|SharedList|ProfileScreen|FeedbackScreen" lib test
 ```
 
-Expected: no matches outside historical migration comments.
+Expected: no live matches outside historical migration comments (the single
+hit is the `findsNothing` assertion in `test/reading_settings_test.dart`).
 
 ```bash
 rg -n "site/|infra/" . --glob '!docs/superpowers/**' --glob '!.git/**' --glob '!build/**'
 ```
 
-Expected: no matches.
+Expected: no tracked `site/`/`infra/` paths. The grep only matches incidental
+substrings: a feed URL in `lib/services/suggested_sources.dart` and the word
+"website/domain" in an `add_source_screen.dart` comment.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add -A test/screenshots docs/screenshots store/screenshots
-git commit -m "Regenerate screenshots for the stripped-down app"
+git add -A lib test docs store .gitignore PRIVACY.md .github
+git commit -m "Regenerate screenshots and polish the removed-feature docs"
 ```

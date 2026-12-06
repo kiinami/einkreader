@@ -116,8 +116,8 @@ class NostrService {
     } catch (_) {
       return false;
     } finally {
-      // Never await the close (see _publishTo): it can hang on a socket
-      // that never finished connecting.
+      // Never await the close: it can hang on a socket that never finished
+      // connecting.
       try {
         unawaited(channel?.sink.close());
       } catch (_) {}
