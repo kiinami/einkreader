@@ -76,15 +76,21 @@ void main() {
   }
 
   test('preferences persist and reload', () async {
+    expect(const ReadingPrefs().volumePageKeys, isFalse);
     await settings.update(const ReadingPrefs(
         fontSize: 22,
         font: ReadingFont.literata,
         margin: 64,
-        paginated: true));
+        paginated: true,
+        volumePageKeys: true));
     settings.debugReset();
     final loaded = await settings.load();
     expect(loaded, const ReadingPrefs(
-        fontSize: 22, font: ReadingFont.literata, margin: 64, paginated: true));
+        fontSize: 22,
+        font: ReadingFont.literata,
+        margin: 64,
+        paginated: true,
+        volumePageKeys: true));
     await settings.update(loaded.copyWith(margin: () => null));
     settings.debugReset();
     expect((await settings.load()).margin, isNull);
