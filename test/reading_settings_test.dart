@@ -153,6 +153,30 @@ void main() {
     expect(saved!.getBool('reading_paginated'), isTrue);
   });
 
+  testWidgets('the volume page key switch follows paged reading',
+      (tester) async {
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+        theme: buildEinkTheme(), home: const SettingsScreen()));
+    await settle(tester);
+    await tester.tap(find.text('Reading'));
+    await settle(tester);
+
+    expect(find.text('Volume buttons turn pages'), findsNothing,
+        reason: 'only relevant in paged mode');
+    await tester.tap(find.text('Turn pages instead of scrolling'));
+    await settle(tester);
+    expect(find.text('Volume buttons turn pages'), findsOneWidget);
+
+    await tester.tap(find.text('Volume buttons turn pages'));
+    await settle(tester);
+    expect(settings.prefs.value.volumePageKeys, isTrue);
+    final saved = await tester.runAsync(SharedPreferences.getInstance);
+    expect(saved!.getBool('reading_volume_page_keys'), isTrue);
+  });
+
   Future<void> openArticle(WidgetTester tester, int id) async {
     tester.view.physicalSize = const Size(800, 1000);
     tester.view.devicePixelRatio = 1;
