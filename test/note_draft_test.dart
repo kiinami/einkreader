@@ -82,6 +82,8 @@ void main() {
   testWidgets('draft survives dismissal; discard and save clear it',
       (tester) async {
     await openNote(tester);
+    expect(find.textContaining('Your profile'), findsNothing);
+    expect(find.text('Create your public profile'), findsNothing);
     expect(find.text('Discard draft'), findsNothing);
     await tester.enterText(field, 'half a thought');
     await settle(tester);

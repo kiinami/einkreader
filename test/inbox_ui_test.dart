@@ -1,7 +1,7 @@
 // The Inbox category: always in the feed strip (even empty), explaining how
-// to fill it — the name@einkreader.app address, or a prompt to create a
-// profile — listing emails from new senders to accept, and a second row of
-// senders ordered by how much each sent.
+// to fill it — the name@einkreader.app address — listing emails from new
+// senders to accept, and a second row of senders ordered by how much each
+// sent.
 import 'dart:convert';
 import 'dart:io';
 
@@ -65,14 +65,11 @@ void main() {
     await settle(tester);
   }
 
-  testWidgets('without a profile, the empty Inbox offers to create one',
+  testWidgets('without a profile, the empty Inbox has no profile prompt',
       (tester) async {
     await openInbox(tester, const ValueKey('no-profile'));
-    expect(
-        find.textContaining('Set up your profile to create an email '
-            'address'),
-        findsOneWidget);
-    expect(find.text('Create an einkreader profile'), findsOneWidget);
+    expect(find.textContaining('Set up your profile'), findsNothing);
+    expect(find.text('Create an einkreader profile'), findsNothing);
     expect(find.text('Nothing in your Inbox yet.'), findsOneWidget);
   });
 

@@ -13,6 +13,7 @@ import 'package:einkreader/widgets/markdown_view.dart';
 import 'package:einkreader/widgets/page_breaks.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -66,6 +67,12 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    PackageInfo.setMockInitialValues(
+        appName: 'einkreader',
+        packageName: 'com.xdamman.einkreader',
+        version: '0.6.40',
+        buildNumber: '1',
+        buildSignature: '');
     settings.debugReset();
   });
 
@@ -99,7 +106,7 @@ void main() {
         reason: 'at least 240px of text remain');
   });
 
-  testWidgets('About & contact gives an email address (Play requires it)',
+  testWidgets('About shows the version, with no external service links',
       (tester) async {
     tester.view.physicalSize = const Size(1000, 1600);
     tester.view.devicePixelRatio = 1;
@@ -109,8 +116,10 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('About & contact'));
     await settle(tester);
-    expect(find.text('Contact: einkreader@collective.email'), findsOneWidget);
-    expect(find.text('Privacy policy'), findsOneWidget);
+    expect(find.textContaining('Version'), findsWidgets);
+    expect(find.text('einkreader.app'), findsNothing);
+    expect(find.text('Privacy policy'), findsNothing);
+    expect(find.textContaining('Contact:'), findsNothing);
   });
 
   testWidgets('the Reading section changes font, margins and paging',

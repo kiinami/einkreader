@@ -18,11 +18,8 @@ import '../widgets/highlight_list.dart';
 import '../widgets/inbox_header.dart';
 import '../widgets/notice.dart';
 import '../widgets/resume_reading.dart';
-import '../widgets/profile_switcher.dart';
 import '../widgets/reconnect_twitter.dart';
-import '../widgets/shared_list.dart';
 import 'add_source_screen.dart';
-import 'profile_screen.dart';
 import 'search_screen.dart';
 import 'settings_screen.dart';
 import 'suggested_sources_screen.dart';
@@ -32,7 +29,6 @@ enum _HomeTab {
   toRead('To Read'),
   read('Read'),
   highlights('Highlights'),
-  shared('Shared'),
   debug('Debug');
 
   final String label;
@@ -71,7 +67,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const _requestsAuthor = '__requests__';
   List<Article> _articles = [];
   List<Highlight> _highlights = [];
-  List<Share> _shares = [];
 
   /// ★ filter on the Read tab (Favorites folded in as a chip).
   bool _readFavoritesOnly = false;
@@ -258,7 +253,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           await ProfileService.instance.nip05Address != null;
       final articles = await _db.getArticles(withContent: false, limit: null);
       final highlights = await _db.getHighlights();
-      final shares = await _db.getShares();
       final sources = await _db.getSources();
       final folders = await _db.getFolders();
       final developerMode =
@@ -271,7 +265,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       setState(() {
         _articles = articles;
         _highlights = highlights;
-        _shares = shares;
         _sources = sources;
         _folders = folders;
         _inboxSourceId = inbox?.id;
@@ -372,29 +365,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       : const Icon(Icons.sync),
               onPressed: syncing ? null : _sync,
             ),
-          // Tap opens the active profile; long-press switches between
-          // profiles or adds one (the last used profile is remembered).
-          Builder(
-            builder:
-                (iconContext) => GestureDetector(
-                  onLongPress: () async {
-                    await showProfileSwitcherMenu(iconContext);
-                    _load();
-                  },
-                  child: IconButton(
-                    tooltip: 'Profile',
-                    icon: const Icon(Icons.account_circle_outlined),
-                    onPressed: () async {
-                      await Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const ProfileScreen(),
-                        ),
-                      );
-                      _load();
-                    },
-                  ),
-                ),
-          ),
           IconButton(
             tooltip: 'Settings',
             icon: const Icon(Icons.settings_outlined),
@@ -548,8 +518,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
           ],
         );
-      case _HomeTab.shared:
-        return SharedList(shares: _shares, onChanged: _load);
       case _HomeTab.debug:
         return const _DebugLogView();
     }

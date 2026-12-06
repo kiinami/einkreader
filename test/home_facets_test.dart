@@ -100,6 +100,8 @@ void main() {
     expect(find.text('Story A1'), findsOneWidget);
     expect(find.text('Story B1'), findsOneWidget);
     expect(find.text('Story B2'), findsOneWidget);
+    expect(find.text('Shared'), findsNothing);
+    expect(find.byTooltip('Profile'), findsNothing);
     // Chip 'Beta' (first match) + the two tiles' meta lines.
     expect(find.text('Beta'), findsNWidgets(3));
 

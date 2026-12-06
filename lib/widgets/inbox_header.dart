@@ -1,16 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../screens/profile_screen.dart';
 import '../services/errors.dart';
 import '../services/profile_service.dart';
 import '../services/sync_service.dart';
 import 'notice.dart';
 
 /// Shown above the Inbox's articles: how to fill it (your
-/// name@einkreader.app address, or a prompt to create a profile to get
-/// one), who may send to it, and emails from new senders waiting to be
-/// accepted.
+/// name@einkreader.app address), who may send to it, and emails from new
+/// senders waiting to be accepted.
 class InboxHeader extends StatefulWidget {
   /// Called after something changed the feed (a request accepted).
   final VoidCallback onChanged;
@@ -50,12 +48,6 @@ class _InboxHeaderState extends State<InboxHeader> {
       _senders = senders;
       _loaded = true;
     });
-  }
-
-  Future<void> _openProfile() async {
-    await Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => const ProfileScreen()));
-    await _load();
   }
 
   Future<void> _accept(EmailRequest request) async {
@@ -181,20 +173,7 @@ class _InboxHeaderState extends State<InboxHeader> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (address == null) ...[
-            const Text(
-              'Set up your profile to create an email address where you '
-              'can receive content to read.',
-              style: TextStyle(fontSize: 15, height: 1.4),
-            ),
-            const SizedBox(height: 10),
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                  side: const BorderSide(width: 1.5)),
-              onPressed: _openProfile,
-              child: const Text('Create an einkreader profile'),
-            ),
-          ] else if (!widget.showRequests) ...[
+          if (address != null && !widget.showRequests) ...[
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [

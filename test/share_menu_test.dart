@@ -138,6 +138,8 @@ void main() {
     await settle(tester);
     // The merged note/share overlay opens with the quote and note field.
     expect(find.text('Your note (optional)'), findsOneWidget);
+    expect(find.text('Your profile'), findsNothing);
+    expect(find.text('Create your public profile'), findsNothing);
     expect(find.text('Compose an email…'), findsOneWidget);
     expect(find.text('Tweet it'), findsOneWidget); // visible but locked
   });

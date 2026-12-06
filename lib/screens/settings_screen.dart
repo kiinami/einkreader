@@ -20,9 +20,7 @@ import '../services/sync_service.dart';
 import '../services/update_service.dart';
 import '../services/errors.dart';
 import '../services/plugin_service.dart';
-import '../services/profile_service.dart';
 import '../widgets/notice.dart';
-import '../widgets/profile_switcher.dart';
 import '../widgets/reading_settings_panel.dart';
 import '../widgets/relay_settings.dart';
 import 'sources_screen.dart';
@@ -37,14 +35,12 @@ enum SettingsSection {
       Icons.chrome_reader_mode_outlined),
   sources('Sources', 'Feeds and folders', Icons.rss_feed),
   plugins('Plugins', 'Twitter & Email', Icons.extension_outlined),
-  profiles('Profiles', 'Nostr identities and switching',
-      Icons.person_outline),
   relays('Nostr relays', 'Where shares are published', Icons.dns_outlined),
   storage('Storage', 'Where your library lives', Icons.folder_open),
   backup('Backup', 'Save and restore everything', Icons.backup_outlined),
   developer('Developer', 'Debug tools and updates', Icons.code),
   advanced('Advanced', 'Relays, storage, developer', Icons.tune),
-  about('About & contact', 'Email us, website, privacy, changelog',
+  about('About & contact', 'Who makes the app and the version',
       Icons.info_outline);
 
   final String title;
@@ -425,7 +421,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             SettingsSection.reading => [const ReadingSettingsPanel()],
             SettingsSection.sources => _sourcesSection(),
             SettingsSection.plugins => _pluginsSection(),
-            SettingsSection.profiles => _profilesSection(),
             SettingsSection.relays => _relaysSection(),
             SettingsSection.storage => _storageSection(),
             SettingsSection.backup => _backupSection(),
@@ -462,7 +457,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     SettingsSection.reading,
     SettingsSection.sources,
     SettingsSection.plugins,
-    SettingsSection.profiles,
     SettingsSection.backup,
     SettingsSection.advanced,
     SettingsSection.about,
@@ -512,18 +506,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  /// Who makes the app and how to reach them (Play requires an in-app
-  /// contact with an email address).
-  static const contactEmail = 'einkreader@collective.email';
-
+  /// Who makes the app, and which version is installed.
   List<Widget> _aboutSection() {
-    Widget link(IconData icon, String label, String url) => ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: Icon(icon),
-          title: Text(label, style: const TextStyle(fontSize: 16)),
-          onTap: () => launchUrl(Uri.parse(url),
-              mode: LaunchMode.externalApplication),
-        );
     return [
       const Text(
         'einkreader is a calm reader for e-ink devices: the articles, '
@@ -531,13 +515,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'reading. Made by Xavier Damman.',
         style: TextStyle(fontSize: 14),
       ),
-      const SizedBox(height: 12),
-      link(Icons.mail_outline, 'Contact: $contactEmail',
-          'mailto:$contactEmail?subject=einkreader'),
-      link(Icons.public, 'einkreader.app', 'https://einkreader.app'),
-      link(Icons.history, 'Changelog', 'https://einkreader.app/changelog'),
-      link(Icons.lock_outline, 'Privacy policy',
-          'https://einkreader.app/privacy'),
       const SizedBox(height: 12),
       FutureBuilder<PackageInfo>(
         future: PackageInfo.fromPlatform(),
@@ -591,55 +568,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onChanged: (v) async {
             await PluginService.instance.setEmailOn(v);
             _load();
-          },
-        ),
-      ];
-
-  List<Widget> _profilesSection() => [
-        const Text(
-          'Reading and sharing happen as the active profile. Long-press '
-          'the profile icon on the home screen to switch quickly.',
-          style: TextStyle(fontSize: 14),
-        ),
-        const SizedBox(height: 8),
-        FutureBuilder(
-          future: ProfileService.instance.profileSummaries(),
-          builder: (context, snapshot) {
-            final summaries = snapshot.data ?? const <ProfileSummary>[];
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final summary in summaries)
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(summary.active
-                        ? Icons.radio_button_checked
-                        : Icons.radio_button_unchecked),
-                    title: Text(summary.name.isNotEmpty
-                        ? summary.name
-                        : (summary.hasIdentity
-                            ? 'Unnamed profile'
-                            : 'Empty profile')),
-                    onTap: summary.active
-                        ? null
-                        : () async {
-                            await ProfileService.instance
-                                .switchTo(summary.id);
-                            _load();
-                            setState(() {});
-                          },
-                  ),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.person_add_outlined),
-                  label: const Text('Add profile'),
-                  onPressed: () async {
-                    await showAddProfileDialog(context);
-                    setState(() {});
-                  },
-                ),
-              ],
-            );
           },
         ),
       ];

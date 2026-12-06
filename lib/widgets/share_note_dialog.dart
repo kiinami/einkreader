@@ -6,10 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../db/app_database.dart';
 import '../models.dart';
-import '../screens/profile_screen.dart';
-import '../services/errors.dart';
 import '../services/outbox_service.dart';
-import '../services/profile_service.dart';
 import '../services/share_actions.dart';
 import '../services/sync_service.dart';
 import '../services/twitter_service.dart';
@@ -23,9 +20,8 @@ import 'reconnect_twitter.dart';
 /// than a full screen on purpose: the article stays visible behind it.
 ///
 /// With several highlights ([ShareNoteDialog.openAll]) the same overlay
-/// shares them combined: one tweet / email with every quote, each published
-/// to the profile. The optional note is then about the highlights together:
-/// it leads the tweet / email and is published as a note on the article.
+/// shares them combined: one tweet / email with every quote. The optional
+/// note is then about the highlights together: it leads the tweet / email.
 ///
 /// When sharing, the channels start as they were last time (remembered).
 ///
@@ -39,8 +35,9 @@ class ShareNoteDialog extends StatefulWidget {
   /// classic note/share flow; several entries share them combined.
   final List<Highlight> highlights;
 
-  /// True when entered via "Share…": the profile channel starts checked.
-  /// Via "Add note" nothing is checked — saving keeps the note private.
+  /// True when entered via "Share…": the Twitter channel starts checked when
+  /// connected. Via "Add note" nothing is checked — saving keeps the note
+  /// private.
   final bool shareByDefault;
 
   const ShareNoteDialog({
@@ -91,11 +88,8 @@ class _ShareNoteDialogState extends State<ShareNoteDialog> {
   );
 
   bool _loaded = false;
-  bool _hasProfile = false;
-  String? _profileUrl;
   bool _twitterConnected = false;
 
-  bool _toProfile = false;
   bool _toTwitter = false;
   bool _sharing = false;
 
@@ -145,14 +139,10 @@ class _ShareNoteDialogState extends State<ShareNoteDialog> {
     super.dispose();
   }
 
-  static const _kLastProfile = 'share_last_profile';
   static const _kLastTwitter = 'share_last_twitter';
 
   Future<void> _load() async {
-    final hasProfile = await ProfileService.instance.enabled;
     final twitterConnected = await ShareActions.twitterConnected();
-    final profileUrl =
-        hasProfile ? await ProfileService.instance.profileUrl : null;
     final prefs = await SharedPreferences.getInstance();
     final draft = await NoteDrafts.load(_draftKey);
     if (!mounted) return;
@@ -163,14 +153,9 @@ class _ShareNoteDialogState extends State<ShareNoteDialog> {
       _draftRestored = true;
     }
     setState(() {
-      _hasProfile = hasProfile;
-      _profileUrl = profileUrl;
       _twitterConnected = twitterConnected;
-      // Sharing starts from last time's channels (the profile by default);
-      // a private note starts with none.
-      _toProfile = widget.shareByDefault &&
-          hasProfile &&
-          (prefs.getBool(_kLastProfile) ?? true);
+      // Sharing starts from last time's channels; a private note starts
+      // with none.
       _toTwitter = widget.shareByDefault &&
           twitterConnected &&
           (prefs.getBool(_kLastTwitter) ?? false);
@@ -178,9 +163,8 @@ class _ShareNoteDialogState extends State<ShareNoteDialog> {
     });
   }
 
-  Future<void> _remember({required bool profile, required bool twitter}) async {
+  Future<void> _remember({required bool twitter}) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kLastProfile, profile);
     await prefs.setBool(_kLastTwitter, twitter);
   }
 
@@ -192,8 +176,7 @@ class _ShareNoteDialogState extends State<ShareNoteDialog> {
     return note.isEmpty ? null : note;
   }
 
-  bool get _anyChannel =>
-      (_toProfile && _hasProfile) || (_toTwitter && _twitterConnected);
+  bool get _anyChannel => _toTwitter && _twitterConnected;
 
   /// The single highlight with the dialog's note attached (multi-share
   /// leaves comments untouched — notes belong to one highlight).
@@ -213,62 +196,19 @@ class _ShareNoteDialogState extends State<ShareNoteDialog> {
         articleId: single.articleId,
         text: single.text,
         comment: comment.isEmpty ? null : comment,
-        shared: _anyChannel ? 1 : single.shared,
         createdAt: single.createdAt,
       ),
     ];
   }
 
-  Future<void> _record(
-    String medium,
-    Highlight highlight, {
-    String? recipient,
-    String? ref,
-  }) async {
-    await _db.insertShare(
-      Share(
-        highlightId: highlight.id!,
-        medium: medium,
-        recipient: recipient,
-        ref: ref,
-        createdAt: DateTime.now().millisecondsSinceEpoch,
-      ),
-    );
-  }
-
-  /// Ensures a highlight is published to the profile; returns the event id
-  /// (existing or fresh).
-  Future<String> _ensurePublished(Highlight highlight) async {
-    final existing = await _db.profileShareRef(highlight.id!);
-    if (existing != null) return existing;
-    final result = await ProfileService.instance.publishHighlight(
-      widget.article,
-      highlight,
-    );
-    return result.eventId;
-  }
-
-  /// Copy link is immediate — publishes to the profile if needed so the
-  /// link resolves, then copies. Without a profile (or with several
-  /// highlights) the article URL is copied instead.
+  /// Copy link is immediate: the article URL is copied, so it always
+  /// resolves.
   Future<void> _copyLink() async {
-    final single = _single;
-    if (!_hasProfile || single == null) {
-      final url = widget.article.shareUrl;
-      if (url == null) return;
-      await Clipboard.setData(ClipboardData(text: url));
-      if (!mounted) return;
-      showNotice(context, 'Article link copied');
-      return;
-    }
-    final highlight = (await _withComment()).first;
-    final eventId = await _ensurePublished(highlight);
-    final link = await ProfileService.instance.quoteLink(eventId);
-    if (link == null) return;
-    await _record('link', highlight, ref: eventId);
-    await Clipboard.setData(ClipboardData(text: link));
+    final url = widget.article.shareUrl;
+    if (url == null) return;
+    await Clipboard.setData(ClipboardData(text: url));
     if (!mounted) return;
-    showNotice(context, 'Link copied: $link');
+    showNotice(context, 'Article link copied');
   }
 
   /// Opens the mail app pre-filled — an immediate hand-off, not a channel.
@@ -284,9 +224,6 @@ class _ShareNoteDialogState extends State<ShareNoteDialog> {
       body: ShareActions.highlightsBody(widget.article, highlights,
           note: _groupNote),
     );
-    for (final highlight in highlights) {
-      await _record('email', highlight);
-    }
   }
 
   /// Save (private note only) or Share (checked channels). Sharing is
@@ -299,11 +236,10 @@ class _ShareNoteDialogState extends State<ShareNoteDialog> {
     final highlights = await _withComment();
     // Saved for real (the share itself queues in the outbox if offline).
     await NoteDrafts.clear(_draftKey);
-    final toProfile = _toProfile && _hasProfile;
     final toTwitter = _toTwitter && _twitterConnected;
     final note = _groupNote;
-    if (toProfile || toTwitter) {
-      await _remember(profile: toProfile, twitter: toTwitter);
+    if (toTwitter) {
+      await _remember(twitter: toTwitter);
     }
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -311,7 +247,7 @@ class _ShareNoteDialogState extends State<ShareNoteDialog> {
     // up offering to reconnect Twitter.
     final navigator = Navigator.of(context, rootNavigator: true);
     if (Navigator.of(context).canPop()) Navigator.of(context).pop();
-    if (!toProfile && !toTwitter) {
+    if (!toTwitter) {
       messenger.showNotice('Note saved');
       return;
     }
@@ -320,7 +256,6 @@ class _ShareNoteDialogState extends State<ShareNoteDialog> {
       _shareInBackground(
         highlights: highlights,
         note: note,
-        toProfile: toProfile,
         toTwitter: toTwitter,
         messenger: messenger,
         navigator: navigator,
@@ -334,7 +269,6 @@ class _ShareNoteDialogState extends State<ShareNoteDialog> {
   Future<void> _shareInBackground({
     required List<Highlight> highlights,
     required String? note,
-    required bool toProfile,
     required bool toTwitter,
     required ScaffoldMessengerState messenger,
     required NavigatorState navigator,
@@ -343,39 +277,6 @@ class _ShareNoteDialogState extends State<ShareNoteDialog> {
     var reconnect = false;
     final done = <String>[];
     final failed = <String>[];
-
-    if (toProfile) {
-      try {
-        var accepted = 0;
-        var published = 0;
-        for (final highlight in highlights) {
-          // A single share always (re)publishes — the note may have changed.
-          // A combined share skips quotes already on the profile.
-          if (_single == null &&
-              await _db.profileShareRef(highlight.id!) != null) {
-            continue;
-          }
-          final result = await ProfileService.instance.publishHighlight(
-            article,
-            highlight,
-          );
-          await _record('profile', highlight, ref: result.eventId);
-          published++;
-          accepted += result.accepted;
-        }
-        if (note != null) {
-          final result =
-              await ProfileService.instance.publishArticleNote(article, note);
-          published++;
-          accepted += result.accepted;
-        }
-        done.add(
-          published > 0 && accepted == 0 ? 'profile (queued)' : 'profile',
-        );
-      } catch (e) {
-        failed.add(friendlyError(e, doing: 'publishing to your profile'));
-      }
-    }
 
     if (toTwitter) {
       final quoted = ShareActions.quotedTweetOf(article);
@@ -387,9 +288,6 @@ class _ShareNoteDialogState extends State<ShareNoteDialog> {
       );
       try {
         await SyncService.instance.twitter.postTweet(text, quoted: quoted);
-        for (final highlight in highlights) {
-          await _record('twitter', highlight);
-        }
         done.add('twitter');
       } catch (e) {
         if (e is TwitterPostRefused && e.permanent) {
@@ -402,9 +300,6 @@ class _ShareNoteDialogState extends State<ShareNoteDialog> {
             quoted: quoted,
             error: '$e',
           );
-          for (final highlight in highlights) {
-            await _record('twitter', highlight);
-          }
           done.add(
             reconnect
                 ? 'twitter (queued — reconnect Twitter to send)'
@@ -569,48 +464,6 @@ class _ShareNoteDialogState extends State<ShareNoteDialog> {
                   ),
                 ),
               const SizedBox(height: 14),
-              if (_hasProfile)
-                _checkRow(
-                  value: _toProfile,
-                  onChanged: (v) => setState(() => _toProfile = v),
-                  label: _profileUrl == null
-                      ? 'Your profile'
-                      : 'Your profile: $_profileUrl',
-                )
-              else
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    border: Border.all(width: 1.5, style: BorderStyle.solid),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Create your public profile',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      const Text(
-                        'A page people can follow — your highlights and '
-                        'comments at einkreader.app/you. Free.',
-                        style: TextStyle(fontSize: 12.5),
-                      ),
-                      const SizedBox(height: 8),
-                      OutlinedButton(
-                        onPressed: () async {
-                          await Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => const ProfileScreen(),
-                            ),
-                          );
-                          _load();
-                        },
-                        child: const Text('Create profile'),
-                      ),
-                    ],
-                  ),
-                ),
               _checkRow(
                 value: _toTwitter,
                 onChanged: (v) => setState(() => _toTwitter = v),
@@ -648,10 +501,7 @@ class _ShareNoteDialogState extends State<ShareNoteDialog> {
               const Divider(height: 28),
               _actionRow(
                 icon: Icons.link,
-                label:
-                    _hasProfile && single != null
-                        ? 'Copy link to this quote'
-                        : 'Copy article link',
+                label: 'Copy article link',
                 trailing: Icons.copy,
                 onTap: _copyLink,
               ),
