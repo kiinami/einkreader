@@ -298,11 +298,11 @@ void main() {
     final db = await databaseFactory.openDatabase(path);
 
     expect((await db.query('sources', where: "type = 'email'")), isEmpty);
-    expect(
-        await db.query('articles',
-            where: 'source_id IN (SELECT id FROM sources WHERE type = ?)',
-            whereArgs: ['email']),
-        isEmpty);
+    // Checked against the fixture's own rows: a query that finds the email
+    // source first would pass vacuously once that source is gone.
+    expect(await db.query('articles', columns: ['id']),
+        [<String, Object?>{'id': 1}],
+        reason: "only the RSS article may stay; inbox message 'm1' is gone");
     final rss = await db.query('sources', where: "type = 'rss'");
     expect(rss, hasLength(1), reason: 'unrelated library data may stay');
     for (final table in [
