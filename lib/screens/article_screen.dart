@@ -70,6 +70,10 @@ class _ArticleScreenState extends State<ArticleScreen> {
   /// Hardware page buttons (volume keys on e-readers) arrive through PageKeys.
   late final void Function(bool next) _pageKeyHandler = _onPageKey;
 
+  /// Whether this article's route is the one on top. Page keys only apply
+  /// while it is visible; a covering screen gets the volume keys back.
+  bool _visible = true;
+
   /// Ordered feed ids and where we are in them. [_startIndex] is the article
   /// the user opened; swiping left from it returns to the feed.
   late final List<int> _ids;
@@ -88,14 +92,27 @@ class _ArticleScreenState extends State<ArticleScreen> {
     ReadingSettings.instance.prefs.addListener(_onReadingPrefs);
     ReadingSettings.instance.load();
     PageKeys.instance.attach(_pageKeyHandler);
-    PageKeys.instance.setActive(_reading.paginated && _reading.volumePageKeys);
     _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Rebuilds when another route covers this one, or when it comes back.
+    _visible = ModalRoute.isCurrentOf(context) ?? true;
+    _syncPageKeys();
+  }
+
+  /// Interception follows paged mode, the setting, and route visibility.
+  void _syncPageKeys() {
+    PageKeys.instance.setActive(
+        _visible && _reading.paginated && _reading.volumePageKeys);
   }
 
   void _onReadingPrefs() {
     if (!mounted) return;
     setState(() => _reading = ReadingSettings.instance.prefs.value);
-    PageKeys.instance.setActive(_reading.paginated && _reading.volumePageKeys);
+    _syncPageKeys();
     // Text reflowed (size, font, margins): re-snap to a page boundary and
     // recount pages once laid out.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -357,7 +374,7 @@ class _ArticleScreenState extends State<ArticleScreen> {
 
   /// Hardware page buttons some e-readers report as volume keys.
   void _onPageKey(bool next) {
-    if (_reading.paginated) _turnPage(next ? 1 : -1);
+    if (_visible && _reading.paginated) _turnPage(next ? 1 : -1);
   }
 
   /// Saves the current position when leaving the article (swipe or pop).
@@ -917,10 +934,10 @@ class _ArticleScreenState extends State<ArticleScreen> {
                 const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
                     _turnPage(-1),
                 if (_reading.volumePageKeys) ...{
-                  const SingleActivator(LogicalKeyboardKey.audioVolumeDown):
-                      () => _turnPage(1),
-                  const SingleActivator(LogicalKeyboardKey.audioVolumeUp):
-                      () => _turnPage(-1),
+                  const SingleActivator(LogicalKeyboardKey.audioVolumeDown,
+                      includeRepeats: false): () => _turnPage(1),
+                  const SingleActivator(LogicalKeyboardKey.audioVolumeUp,
+                      includeRepeats: false): () => _turnPage(-1),
                 },
               }
             : const {},
