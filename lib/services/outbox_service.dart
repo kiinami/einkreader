@@ -67,8 +67,11 @@ class OutboxService {
   /// retrying would fail the same way; they wait to be discarded). Returns
   /// (sent, stillPending).
   Future<(int, int)> flush() async {
-    final queued =
-        (await _db.outboxItems()).where((item) => !item.held).toList();
+    // Only tweets can be delivered now: a stray legacy Nostr/email row must
+    // never be posted as if its description were tweet text.
+    final queued = (await _db.outboxItems())
+        .where((item) => !item.held && item.kind == 'tweet')
+        .toList();
     var sent = 0;
     for (final item in queued) {
       try {

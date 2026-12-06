@@ -109,9 +109,10 @@ Future<String> _legacyDb(int version, Directory dir) async {
   return path;
 }
 
-/// Creates a database file with the exact schema v17 shipped, holding data
-/// from both a kept feature (RSS) and the removed ones (email inbox, shares,
-/// contacts, the Nostr caches) plus tweet and legacy outbox rows.
+/// Creates a minimal frozen v17 subset — the columns and tables the v18
+/// step touches — holding data from both a kept feature (RSS) and the
+/// removed ones (email inbox, shares, contacts, the Nostr caches) plus tweet
+/// and legacy outbox rows. It is not the exact full v17 schema.
 Future<String> _v17Db(Directory dir) async {
   final path = p.join(dir.path, 'v17.db');
   final db = await databaseFactory.openDatabase(path,
@@ -264,8 +265,8 @@ void main() {
 
       // And the new tables/columns work end-to-end.
       await app.insertOutboxItem(const OutboxItem(
-          kind: 'nostr', text: 'queued', payload: '{}', createdAt: 2));
-      expect((await app.outboxItems()).single.kind, 'nostr');
+          kind: 'tweet', text: 'queued', payload: '{}', createdAt: 2));
+      expect((await app.outboxItems()).single.kind, 'tweet');
       // v12: sources were rebuilt with profile_id — legacy rows landed in
       // the 'default' profile with their ids (and articles) intact, and
       // another profile can now hold the same feed url.
@@ -305,6 +306,10 @@ void main() {
         reason: "only the RSS article may stay; inbox message 'm1' is gone");
     final rss = await db.query('sources', where: "type = 'rss'");
     expect(rss, hasLength(1), reason: 'unrelated library data may stay');
+    // The deleted inbox article's highlight goes with it; the RSS one stays.
+    expect((await db.query('highlights', columns: ['id', 'text'])), [
+      <String, Object?>{'id': 1, 'text': 'kept highlight'},
+    ]);
     for (final table in [
       'shares',
       'contacts',

@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('removes profile/feedback/email prefs and keeps unrelated ones',
+  test('removes profile/feedback/email prefs, keeps live ones, then stops',
       () async {
     SharedPreferences.setMockInitialValues({
       'profile_secret_key': 'a' * 64,
@@ -18,7 +18,13 @@ void main() {
       'feedback_synced_at': '2',
       'plugin_email_on': true,
       'share_last_profile': true,
+      // Keys the live app still owns: they must survive the sweep.
+      'plugin_twitter_on': true,
+      'share_last_twitter': true,
+      'reading_font_size': 20,
+      'twitter_client_id': 'client',
       'nostr_npub': 'npub1x',
+      'last_sync': 123,
     });
 
     await LegacyCleanup.run();
@@ -32,6 +38,18 @@ void main() {
     ]) {
       expect(prefs.get(key), isNull, reason: '$key should be removed');
     }
+    expect(prefs.getBool('plugin_twitter_on'), isTrue);
+    expect(prefs.getBool('share_last_twitter'), isTrue);
+    expect(prefs.getInt('reading_font_size'), 20);
+    expect(prefs.getString('twitter_client_id'), 'client');
     expect(prefs.getString('nostr_npub'), 'npub1x');
+    expect(prefs.getInt('last_sync'), 123);
+    expect(prefs.getBool(LegacyCleanup.doneKey), isTrue);
+
+    // A later key that happens to match a removed prefix is not swept: the
+    // completion marker makes the cleanup truly one-shot.
+    await prefs.setString('profile_after_cleanup', 'keep me');
+    await LegacyCleanup.run();
+    expect(prefs.getString('profile_after_cleanup'), 'keep me');
   });
 }

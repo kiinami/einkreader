@@ -300,6 +300,11 @@ class AppDatabase {
         DELETE FROM articles
         WHERE source_id IN (SELECT id FROM sources WHERE type = 'email')
       ''');
+      // Their highlights have no article to render under any more.
+      await db.execute('''
+        DELETE FROM highlights
+        WHERE article_id NOT IN (SELECT id FROM articles)
+      ''');
       await db.execute("DELETE FROM sources WHERE type = 'email'");
       await db.execute('DROP TABLE IF EXISTS shares');
       await db.execute('DROP TABLE IF EXISTS contacts');
@@ -907,8 +912,8 @@ class AppDatabase {
   /// URL marker for the built-in Saved Links source (not a fetchable feed).
   static const savedLinksUrl = 'local:saved-links';
 
-  /// Local (non-fetchable) source urls carry the profile suffix so every
-  /// profile gets its own built-in Saved Links source.
+  /// Local (non-fetchable) source urls are profile-scoped. Only the legacy
+  /// 'default' profile is used, so in practice this is just the base url.
   String _localUrl(String base) =>
       activeProfile == 'default' ? base : '$base#$activeProfile';
 

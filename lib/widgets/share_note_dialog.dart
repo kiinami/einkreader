@@ -238,7 +238,9 @@ class _ShareNoteDialogState extends State<ShareNoteDialog> {
     await NoteDrafts.clear(_draftKey);
     final toTwitter = _toTwitter && _twitterConnected;
     final note = _groupNote;
-    if (toTwitter) {
+    // Sharing remembers the channel even when Tweet is unchecked, so the
+    // next share starts from that choice. A private note leaves it alone.
+    if (widget.shareByDefault || _anyChannel) {
       await _remember(twitter: toTwitter);
     }
     if (!mounted) return;

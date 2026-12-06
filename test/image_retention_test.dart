@@ -181,9 +181,9 @@ void main() {
   });
 
   test('saved links keep their images, and get them at sync', () async {
-    final inbox = await source('Saved', type: SourceType.savedLinks);
+    final savedSource = await source('Saved', type: SourceType.savedLinks);
     final saved = await article(
-        inbox,
+        savedSource,
         's',
         await ArchiveStore.instance.localizeMarkdown(
             '![](https://cdn.example/a.png)',

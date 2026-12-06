@@ -114,7 +114,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
         theme: buildEinkTheme(), home: const SettingsScreen()));
     await settle(tester);
-    await tester.tap(find.text('About & contact'));
+    await tester.tap(find.text('About'));
     await settle(tester);
     expect(find.textContaining('Version'), findsWidgets);
     expect(find.text('einkreader.app'), findsNothing);

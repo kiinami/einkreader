@@ -1,7 +1,8 @@
 # Publishing einkreader on Google Play
 
-Everything here is generated or paste-ready. What only you can do happens
-in the Play Console and in two GitHub secrets.
+Everything here is generated or ready to paste, except that `listing.md`
+still needs the fork owner's contact email filled in. What only you can do
+happens in the Play Console and in two GitHub secrets.
 
 ## At a glance
 

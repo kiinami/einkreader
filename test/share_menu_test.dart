@@ -330,6 +330,32 @@ void main() {
       expect(OutboxService.instance.pending.value, 0);
       OutboxService.instance.debugTwitter = null;
     });
+
+    test('flush only sends tweet rows, never legacy kinds', () async {
+      final posted = <String>[];
+      OutboxService.instance.debugTwitter = TwitterService(
+        accessToken: () async => 'token',
+        client: MockClient((request) async {
+          posted.add(request.body);
+          return http.Response('{"data": {"id": "9"}}', 201);
+        }),
+      );
+      await db.insertOutboxItem(const OutboxItem(
+          kind: 'nostr', text: 'legacy nostr event', createdAt: 1));
+      await OutboxService.instance.enqueueTweet('now a tweet',
+          error: 'offline');
+
+      final (sent, remaining) = await OutboxService.instance.flush();
+      expect((sent, remaining), (1, 0),
+          reason: 'only the tweet row was eligible');
+      expect(posted, hasLength(1));
+      expect(posted.single, contains('now a tweet'));
+      final legacy = (await OutboxService.instance.items()).single;
+      expect(legacy.kind, 'nostr',
+          reason: 'the legacy row stays put, never posted as a tweet');
+      await OutboxService.instance.delete(legacy.id!);
+      OutboxService.instance.debugTwitter = null;
+    });
   });
 
   test('a post refused for good is held, not retried', () async {

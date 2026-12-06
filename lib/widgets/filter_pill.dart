@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 /// Flat, e-ink friendly pill: solid black when selected, outlined
-/// otherwise. Used for filters (search, feedback) and for picking tags.
+/// otherwise. Used for filters (search) and for picking tags.
 class FilterPill extends StatelessWidget {
   final String label;
   final bool selected;

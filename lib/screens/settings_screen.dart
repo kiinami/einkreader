@@ -40,7 +40,7 @@ enum SettingsSection {
   backup('Backup', 'Save and restore everything', Icons.backup_outlined),
   developer('Developer', 'Debug tools and updates', Icons.code),
   advanced('Advanced', 'Relays, storage, developer', Icons.tune),
-  about('About & contact', 'Who makes the app and the version',
+  about('About', 'Who makes the app and the version',
       Icons.info_outline);
 
   final String title;

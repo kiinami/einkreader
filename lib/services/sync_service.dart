@@ -96,7 +96,9 @@ class SyncService {
 
   final AppDatabase _db = AppDatabase.instance;
   final http.Client _http;
-  final TwitterService twitter;
+
+  /// Mutable for tests (a fake subclass can stand in).
+  TwitterService twitter;
   /// Mutable for tests (a fake subclass can stand in).
   NostrService nostr = NostrService();
   final _archive = ArchiveStore.instance;
