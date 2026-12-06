@@ -49,7 +49,7 @@ class PageKeys {
   }
 
   Future<void> _onCall(MethodCall call) async {
-    if (call.method == 'page' && _handlers.isNotEmpty) {
+    if (call.method == 'page' && _active && _handlers.isNotEmpty) {
       _handlers.last(call.arguments == 'next');
     }
   }
