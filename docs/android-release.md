@@ -190,22 +190,44 @@ in-app updater) will hit a signature mismatch on the next release and you will
 need to uninstall/reinstall. That is acceptable for a personal build; use the
 secrets when you want seamless updates.
 
-### Setting up the signing secrets (optional, one-time)
+### Setting up a stable signing key (optional, one-time)
 
-If you have a debug keystore on your machine (`~/.android/debug.keystore`),
-you can use it as the stable key for this personal app:
+Generate one dedicated release keystore and keep it backed up. Android uses it
+to verify every future update, so losing it means uninstall/reinstall.
 
 ```bash
-base64 -i ~/.android/debug.keystore | pbcopy   # keystore, base64-encoded
-gh secret set ANDROID_KEYSTORE_BASE64 --repo kiinami/einkreader   # paste it
-gh secret set ANDROID_KEYSTORE_PASSWORD --repo kiinami/einkreader --body android
-gh secret set ANDROID_KEY_ALIAS       --repo kiinami/einkreader --body androiddebugkey
-gh secret set ANDROID_KEY_PASSWORD    --repo kiinami/einkreader --body android
+KEYSTORE="$HOME/.config/einkreader/release.keystore"
+ALIAS=einkreader
+mkdir -p "$(dirname "$KEYSTORE")"
+read -rsp "Choose a keystore password: " STOREPASS; echo
+
+keytool -genkeypair -v \
+  -keystore "$KEYSTORE" \
+  -alias "$ALIAS" \
+  -keyalg RSA -keysize 4096 -validity 10000 \
+  -storetype PKCS12 \
+  -storepass "$STOREPASS" -keypass "$STOREPASS" \
+  -dname "CN=einkreader, OU=Personal, O=Personal, L=Unknown, ST=Unknown, C=US"
+
+# Verify it was created.
+keytool -list -v -keystore "$KEYSTORE" -storepass "$STOREPASS" -alias "$ALIAS"
 ```
 
-(The debug keystore's password is the well-known `android` / alias
-`androiddebugkey` — no real secrecy, but keeping the key file out of the public
-repo is why it can live in a secret. Do not commit a keystore.)
+Then upload it to this repo's Actions secrets (the workflow writes it to
+`android/app/release.keystore` + `android/key.properties` at build time):
+
+```bash
+base64 -w0 "$KEYSTORE" | gh secret set ANDROID_KEYSTORE_BASE64 --repo kiinami/einkreader
+gh secret set ANDROID_KEYSTORE_PASSWORD --repo kiinami/einkreader --body "$STOREPASS"
+gh secret set ANDROID_KEY_ALIAS       --repo kiinami/einkreader --body "$ALIAS"
+gh secret set ANDROID_KEY_PASSWORD    --repo kiinami/einkreader --body "$STOREPASS"
+```
+
+Do **not** commit the keystore or password (`*.keystore` and
+`key.properties` are gitignored). After the secrets are set, re-run the release
+workflow for the tag (or cut the next version) so the published APK is signed
+with this key. Every later release must use the same key for Obtainium to update
+in place.
 
 ## Cause 4 — corrupt / truncated download on the device
 
