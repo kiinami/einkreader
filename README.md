@@ -14,7 +14,11 @@ Everything is downloaded while you're online and stored locally in SQLite, so th
 
 **[⬇️ Download the latest Android APK](https://github.com/kiinami/einkreader/releases/latest)** — grab the `einkreader-*.apk` asset from the most recent release, copy it to your e-ink tablet (or phone) and open it to install.
 
+Or add `https://github.com/kiinami/einkreader` to [Obtainium](https://github.com/ImranR98/Obtainium) to track GitHub Releases and install updates. The app's Developer settings also checks GitHub for updates.
+
 You may need to allow "install from unknown sources" the first time. The APK is built and published automatically by [GitHub Actions](.github/workflows/release.yml) on every tagged release, and is signed so that older/locked-down e-ink firmwares (which reject v2/v3-only signatures) accept it.
+
+> **Obtainium updates:** Android only updates an app in place when the new APK has the same signing key. The workflow uses the runner's debug key unless you set the optional `ANDROID_KEYSTORE_*` secrets; with no stable key, a new release may need an uninstall/reinstall. See [`docs/android-release.md`](docs/android-release.md).
 
 > If an e-ink tablet refuses the APK as "invalid", see [`docs/android-release.md`](docs/android-release.md) — the diagnosis checklist (v1 signature, `targetSdk`, download integrity) for these picky firmwares.
 
@@ -64,17 +68,14 @@ flutter test                         # unit tests for parsers/extractor
 
 ### Build flavors
 
-Android has two flavors:
+Android has one distribution flavor:
 
-- **`github`** — the sideload build published on Releases. It includes the
-  in-app self-update (Settings → Developer → "Update available"), which needs
-  the `REQUEST_INSTALL_PACKAGES` permission.
-- **`play`** — for the Play Store. It omits the self-update and that permission
-  (the store handles updates), so it passes review cleanly:
-  `flutter build appbundle --flavor play`.
+- **`github`** — the sideload APK published on Releases (and installed by
+  Obtainium). It includes the in-app self-update (Settings → Developer →
+  "Update available"), which needs the `REQUEST_INSTALL_PACKAGES` permission.
 
-A plain `flutter build apk` (no `--flavor`) will fail — pick a flavor. The
-active flavor is exposed to Dart as `FLUTTER_APP_FLAVOR`; see
+A plain `flutter build apk` (no `--flavor`) will fail — use
+`--flavor github`. See
 [`lib/services/build_config.dart`](lib/services/build_config.dart) and
 [`docs/android-release.md`](docs/android-release.md).
 

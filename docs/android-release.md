@@ -12,8 +12,11 @@ re-diagnose it from scratch every time.
    + `extractNativeLibs=true`). ← **the cause of the AINOTE 2 failure.** Modern
    Flutter/AGP stores native libs uncompressed and page-aligned; the AINOTE
    installer rejects that layout as "package appears to be invalid".
-2. **A stable signing key** — the same key for every build. A per-build key makes
-   the device reject upgrades over an existing copy.
+2. **A stable signing key** — for in-place updates (Obtainium and the in-app
+   self-update), every build must use the same key. A per-build key still
+   installs the first time, but the device rejects an upgrade over an existing
+   copy. The GitHub workflow uses a stable key when the optional
+   `ANDROID_KEYSTORE_*` secrets are set, and the runner's debug key otherwise.
 3. **A v1 (JAR) signature**, in addition to v2/v3. ← the original (first) bug.
 4. A `targetSdkVersion` the firmware knows (we pin 34 = Android 14).
 5. An ABI the device supports — we ship `arm64-v8a` + `armeabi-v7a` + `x86_64`.
@@ -91,30 +94,22 @@ packaging {
 This also roughly halves the APK (compressed libs): our build went 58.6 MB → 26.7
 MB. CI fails the release if `extractNativeLibs` is ever not-true.
 
-## Build flavors: `github` (sideload) vs `play`
+## Build flavor: `github` (sideload)
 
-The app builds in two flavors (see `android/app/build.gradle.kts`):
+The app has one distribution flavor (see `android/app/build.gradle.kts`):
 
-- **`github`** — the sideload build published on Releases. Its
-  `src/github/AndroidManifest.xml` adds `REQUEST_INSTALL_PACKAGES` so the in-app
-  self-update (Settings → Developer) can hand a downloaded APK to the installer.
-- **`play`** — for the Play Store. It omits that permission and the self-update
-  code path (gated by `kSelfUpdateSupported` in `lib/services/build_config.dart`,
-  which reads the auto-injected `FLUTTER_APP_FLAVOR`).
+- **`github`** — the sideload APK published on GitHub Releases and installed by
+  Obtainium (or manually). Its `src/github/AndroidManifest.xml` adds
+  `REQUEST_INSTALL_PACKAGES` so the in-app self-update (Settings → Developer)
+  can hand a downloaded APK to the installer, and `MANAGE_EXTERNAL_STORAGE` for
+  the custom archive folder.
 
-Build the sideload APK with `flutter build apk --flavor github` (CI does this)
-and the store bundle with `flutter build appbundle --flavor play`. A plain
-`flutter build apk` with no flavor fails by design.
+Build it with `flutter build apk --flavor github` (CI does this). A plain
+`flutter build apk` with no flavor fails by design. There is no Play Store
+bundle.
 
-Verify the split — the install permission must be present in `github` and
-**absent** in `play`:
-
-```bash
-aapt dump permissions app-github-release.apk | grep REQUEST_INSTALL_PACKAGES  # present
-aapt dump permissions app-play-release.apk   | grep REQUEST_INSTALL_PACKAGES  # nothing
-```
-
-CI fails the release if the sideload build is missing that permission.
+CI fails the release if the sideload build is missing
+`REQUEST_INSTALL_PACKAGES` or the v1 signature.
 
 ## Cause 1 — missing v1 (JAR) signature  *(the original incident)*
 
@@ -135,9 +130,10 @@ signingConfigs {
 }
 ```
 
-> We sign release builds with the **debug** key on purpose so anyone can build an
-> installable APK without our private keystore. If we ever add a real release
-> keystore, it must carry the same three `enableVxSigning` flags.
+> Without the optional stable key, release builds use the debug key on purpose
+> so anyone can build an installable APK. A stable key (secrets) is only needed
+> for in-place updates. Either way, the signing config must keep all three
+> `enableVxSigning` flags.
 
 This is now enforced: `release.yml` runs `apksigner verify` after the build and
 **fails the release if the v1 scheme is missing**, so this specific regression
@@ -183,23 +179,21 @@ apksigner verify --print-certs some.apk | grep "SHA-256"
 
 Different `SHA-256` digests ⇒ different keys ⇒ this is your problem.
 
-**Fix:** sign every build — local and CI — with **one stable key**. We store the
-project's debug keystore as GitHub secrets; CI decodes it into
-`android/key.properties` + `android/app/release.keystore` (both git-ignored), and
-`android/app/build.gradle.kts` uses it for the `release` build type, falling back
-to the debug key locally. Because the secret holds the *same* debug keystore your
-machine uses, local and CI builds share one identity and upgrade cleanly.
+**Fix (for in-place updates):** sign every build — local and CI — with **one
+stable key**. The GitHub workflow reads `android/key.properties` when present;
+set the optional `ANDROID_KEYSTORE_*` secrets and CI decodes the keystore into
+`android/app/release.keystore` + `android/key.properties` (both git-ignored).
+Locally, the build falls back to your `~/.android/debug.keystore`.
 
-The signing job in `release.yml` fails a tagged build if the keystore secret is
-missing, and the verify step fails if the APK isn't signed with the expected
-certificate `SHA-256` (`8fdf1f…`) — so a key regression can't ship silently.
+Without that stable key, the first install works, but Obtainium (and the
+in-app updater) will hit a signature mismatch on the next release and you will
+need to uninstall/reinstall. That is acceptable for a personal build; use the
+secrets when you want seamless updates.
 
-**Fork note:** `EXPECTED_CERT_SHA256` and `EXPECTED_UPLOAD_SHA256` in
-`.github/workflows/release.yml` are the upstream project's key digests. Replace
-them with your own (or move them to repository variables) as soon as the fork
-signs with its own keystore, or every tagged build fails the verify step.
+### Setting up the signing secrets (optional, one-time)
 
-### Setting up the signing secrets (one-time)
+If you have a debug keystore on your machine (`~/.android/debug.keystore`),
+you can use it as the stable key for this personal app:
 
 ```bash
 base64 -i ~/.android/debug.keystore | pbcopy   # keystore, base64-encoded
@@ -211,7 +205,7 @@ gh secret set ANDROID_KEY_PASSWORD    --repo kiinami/einkreader --body android
 
 (The debug keystore's password is the well-known `android` / alias
 `androiddebugkey` — no real secrecy, but keeping the key file out of the public
-repo is why it lives in a secret rather than being committed.)
+repo is why it can live in a secret. Do not commit a keystore.)
 
 ## Cause 4 — corrupt / truncated download on the device
 

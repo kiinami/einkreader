@@ -79,9 +79,8 @@ class UpdateService {
   }
 
   /// Streams the release APK to the cache directory, reporting fractional
-  /// progress (0..1), and returns the downloaded file path. Only used by
-  /// sideload builds (see kSelfUpdateSupported); the caller then hands the file
-  /// to the system installer.
+  /// progress (0..1), and returns the downloaded file path. The caller then
+  /// hands the file to the system installer.
   Future<String> downloadApk(
     UpdateInfo info, {
     void Function(double progress)? onProgress,

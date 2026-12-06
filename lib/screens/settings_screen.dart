@@ -352,19 +352,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
     );
 
-    // Play Store build: the store handles updates; don't offer a sideload path.
-    if (!kSelfUpdateSupported) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          header,
-          const SizedBox(height: 4),
-          const Text('Update through the Play Store.',
-              style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic)),
-        ],
-      );
-    }
-
     if (_downloadPct != null) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

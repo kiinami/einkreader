@@ -1,7 +1,7 @@
 name: Release APK
 
-# Builds the Android APK on GitHub's runners (no local build needed) and, when
-# triggered by a version tag, publishes it as a GitHub Release asset.
+# Builds the sideload Android APK on GitHub's runners and, when triggered by a
+# version tag, publishes it as a GitHub Release asset — the APK Obtainium reads.
 #
 # To cut a release:
 #   1. Bump `version:` in pubspec.yaml
@@ -9,6 +9,12 @@ name: Release APK
 # The tagged run attaches einkreader-v0.1.0.apk to the release at
 # https://github.com/kiinami/einkreader/releases/latest and GitHub writes the
 # release notes from the commit history.
+#
+# Signing: if ANDROID_KEYSTORE_BASE64 is set, the APK is signed with that stable
+# key; otherwise it falls back to the runner's debug key. Obtainium can update
+# in place only when every release has the same signature, so add the stable key
+# when you want seamless updates (see docs/android-release.md). There is no Play
+# Store build.
 #
 # A manual run (workflow_dispatch) only uploads the APK as a build artifact.
 
@@ -41,13 +47,11 @@ jobs:
 
       - run: flutter pub get
 
-      # Sign releases with a STABLE key stored in GitHub secrets, not the random
-      # debug key Gradle generates per-runner. A per-runner key makes every build
-      # a different signer, so the device rejects the install as "invalid" (key
-      # mismatch with the already-installed copy). The secret holds the project's
-      # debug keystore so local and CI builds share one identity. See
-      # docs/android-release.md. On a tag build the secret is required.
-      - name: Configure release signing keystore
+      # Optional stable signing key. Without it, Gradle uses a fresh debug key on
+      # each runner: the APK installs, but Obtainium cannot update it in place
+      # because Android rejects a different signature. Set the ANDROID_KEYSTORE_*
+      # secrets once to make releases upgradeable. See docs/android-release.md.
+      - name: Configure optional signing keystore
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -55,11 +59,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then
-            if [ "${{ github.ref_type }}" = "tag" ]; then
-              echo "::error::ANDROID_KEYSTORE_BASE64 secret is not set — a tagged release must be signed with the stable key. See docs/android-release.md"
-              exit 1
-            fi
-            echo "No keystore secret set; falling back to the debug key for this non-release build."
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set — this APK uses the runner's debug key and will not update in place over a build signed with a different key. See docs/android-release.md."
             exit 0
           fi
           echo "$KEYSTORE_B64" | base64 --decode > android/app/release.keystore
@@ -75,20 +75,15 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
-      # Build the sideload (github) flavor: it carries the in-app self-update
-      # and REQUEST_INSTALL_PACKAGES. A Play build would use --flavor play.
+      # Build the sideload (github) flavor: the only distribution channel. It
+      # carries the in-app self-update and REQUEST_INSTALL_PACKAGES.
       - run: flutter build apk --release --flavor github
 
       # Guard against the "invalid APK on e-ink tablets" regression: old/locked-down
       # firmwares (iFLYTEK AINOTE, etc.) reject v2/v3-only APKs and need the legacy
       # v1 (JAR) signature, which AGP drops by default when minSdk >= 24. See
       # docs/android-release.md. Fail the release if v1 signing ever goes missing.
-      - name: Verify APK signature (v1 present + expected key)
-        env:
-          # SHA-256 of the einkreader signing certificate. The release MUST be
-          # signed with this exact key or installs are rejected as "invalid" on
-          # devices that already have an older copy. See docs/android-release.md.
-          EXPECTED_CERT_SHA256: 8fdf1f1042b9125a15a5e75102a977e1e003dd5772fc1beb3905d82ec9300d5b
+      - name: Verify APK has a v1 (JAR) signature
         run: |
           apk=build/app/outputs/flutter-apk/app-github-release.apk
           apksigner=$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort -V | tail -1)
@@ -99,10 +94,6 @@ jobs:
           "$apksigner" verify --verbose --print-certs --min-sdk-version 23 "$apk" | tee /tmp/apksig.txt
           if ! grep -q "Verified using v1 scheme (JAR signing): true" /tmp/apksig.txt; then
             echo "::error::APK is missing the v1 (JAR) signature — e-ink firmwares will reject it as invalid. See docs/android-release.md"
-            exit 1
-          fi
-          if ! grep -qi "certificate SHA-256 digest: $EXPECTED_CERT_SHA256" /tmp/apksig.txt; then
-            echo "::error::APK is signed with an unexpected key (not $EXPECTED_CERT_SHA256). Devices with an older copy will reject the install. Check the ANDROID_KEYSTORE_* secrets. See docs/android-release.md"
             exit 1
           fi
 
@@ -134,98 +125,21 @@ jobs:
             exit 1
           fi
 
-      # The Google Play bundle: `play` flavor (com.xlcollective.einkreader,
-      # target API 36, no self-update / all-files access), with the
-      # project's X client id baked in so Play users just tap "Connect".
-      # Signed with the same key, which Play uses as the upload key.
-      # Play refuses bundles signed with a debug certificate, and the
-      # sideload key above is one: the Play bundle is signed with its own
-      # upload key (Play App Signing re-signs what reaches devices).
-      - name: Configure Play upload key
-        env:
-          KEYSTORE_B64: ${{ secrets.PLAY_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.PLAY_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.PLAY_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.PLAY_KEY_PASSWORD }}
-        run: |
-          if [ -z "$KEYSTORE_B64" ]; then
-            if [ "${{ github.ref_type }}" = "tag" ]; then
-              echo "::error::PLAY_KEYSTORE_BASE64 secret is not set — Play rejects bundles signed with the debug key. See store/README.md"
-              exit 1
-            fi
-            echo "No Play upload key; the bundle will be debug-signed (not uploadable)."
-            exit 0
-          fi
-          echo "$KEYSTORE_B64" | base64 --decode > android/app/play-upload.jks
-          cat > android/play-key.properties <<EOF
-          storeFile=play-upload.jks
-          storePassword=$STORE_PASSWORD
-          keyAlias=$KEY_ALIAS
-          keyPassword=$KEY_PASSWORD
-          EOF
-
-      - name: Build Play Store bundle (.aab)
-        env:
-          TWITTER_CLIENT_ID: ${{ secrets.TWITTER_CLIENT_ID }}
-        run: |
-          if [ -z "$TWITTER_CLIENT_ID" ]; then
-            echo "::warning::TWITTER_CLIENT_ID secret not set — the Play build asks users for their own X client id."
-          fi
-          flutter build appbundle --release --flavor play \
-            --dart-define=TWITTER_CLIENT_ID="$TWITTER_CLIENT_ID"
-
-      # Play rejects these two permissions; they must only be in the
-      # sideload build. Inspect the bundle's merged manifest.
-      - name: Verify Play bundle has no sideload-only permissions
-        run: |
-          aab=build/app/outputs/bundle/playRelease/app-play-release.aab
-          unzip -p "$aab" base/manifest/AndroidManifest.xml > /tmp/play-manifest.pb
-          for perm in REQUEST_INSTALL_PACKAGES MANAGE_EXTERNAL_STORAGE; do
-            if grep -aq "$perm" /tmp/play-manifest.pb; then
-              echo "::error::Play bundle contains $perm — Play rejects it. See lib/services/build_config.dart"
-              exit 1
-            fi
-          done
-          grep -aq "com.xlcollective.einkreader" /tmp/play-manifest.pb || {
-            echo "::error::Play bundle is not com.xlcollective.einkreader"; exit 1; }
-
-      # Never upload-blocked again: the bundle must carry the Play upload
-      # key, not a debug certificate.
-      - name: Verify Play bundle is signed with the upload key
-        if: startsWith(github.ref, 'refs/tags/')
-        env:
-          EXPECTED_UPLOAD_SHA256: 57:5D:C6:72:01:08:53:9A:99:F1:27:78:22:56:01:E0:3C:09:D2:2F:A9:6B:54:25:D9:AD:4B:42:95:DC:A2:3C
-        run: |
-          aab=build/app/outputs/bundle/playRelease/app-play-release.aab
-          keytool -printcert -jarfile "$aab" | tee /tmp/play-cert.txt
-          if grep -q "CN=Android Debug" /tmp/play-cert.txt; then
-            echo "::error::Play bundle is signed with a debug certificate — Play rejects it"; exit 1
-          fi
-          if ! grep -q "SHA256: $EXPECTED_UPLOAD_SHA256" /tmp/play-cert.txt; then
-            echo "::error::Play bundle is not signed with the einkreader upload key ($EXPECTED_UPLOAD_SHA256)"; exit 1
-          fi
-
-      - name: Stage APK and Play bundle with versioned names
+      - name: Stage the APK with a versioned name
         run: |
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-github-release.apk \
             "dist/einkreader-${{ github.ref_name }}.apk"
-          cp build/app/outputs/bundle/playRelease/app-play-release.aab \
-            "dist/einkreader-${{ github.ref_name }}-play.aab"
 
       - uses: actions/upload-artifact@v4
         with:
           name: einkreader-apk
-          path: |
-            dist/*.apk
-            dist/*.aab
+          path: dist/*.apk
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            dist/*.apk
-            dist/*.aab
+          files: dist/*.apk
           generate_release_notes: true
           fail_on_unmatched_files: true
