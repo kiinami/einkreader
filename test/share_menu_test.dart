@@ -346,8 +346,8 @@ void main() {
           error: 'offline');
 
       final (sent, remaining) = await OutboxService.instance.flush();
-      expect((sent, remaining), (1, 0),
-          reason: 'only the tweet row was eligible');
+      expect((sent, remaining), (1, 1),
+          reason: 'only the tweet row was eligible; the legacy row remains');
       expect(posted, hasLength(1));
       expect(posted.single, contains('now a tweet'));
       final legacy = (await OutboxService.instance.items()).single;
@@ -374,7 +374,8 @@ void main() {
     expect(posts, 1);
     // Later flushes leave it alone; it waits to be discarded.
     final (sent, remaining) = await OutboxService.instance.flush();
-    expect((sent, remaining), (0, 0));
+    expect((sent, remaining), (0, 1),
+        reason: 'the held row still counts as waiting in the outbox');
     expect(posts, 1);
     expect(OutboxService.instance.pending.value, 1);
     await OutboxService.instance.delete(item.id!);

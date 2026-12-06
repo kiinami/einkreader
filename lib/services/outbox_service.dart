@@ -65,7 +65,8 @@ class OutboxService {
 
   /// Tries to send everything queued, except items refused for good (held:
   /// retrying would fail the same way; they wait to be discarded). Returns
-  /// (sent, stillPending).
+  /// (sent, stillPending), where stillPending counts every row in the outbox
+  /// — including kinds this flush can't deliver — to match the home badge.
   Future<(int, int)> flush() async {
     // Only tweets can be delivered now: a stray legacy Nostr/email row must
     // never be posted as if its description were tweet text.
@@ -93,6 +94,6 @@ class OutboxService {
       await AppLogService.instance
           .info('Outbox: flush sent $sent of ${queued.length}');
     }
-    return (sent, queued.length - sent);
+    return (sent, (await _db.outboxItems()).length);
   }
 }

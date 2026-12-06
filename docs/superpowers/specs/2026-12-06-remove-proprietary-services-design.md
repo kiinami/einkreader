@@ -203,16 +203,15 @@ builds, signing checks, permission checks and artifact upload unchanged.
   `test/feedback_test.dart`, `test/inbox_ui_test.dart`,
   `test/email_inbox_test.dart`, `test/profile_test.dart`,
   `test/profile_storage_test.dart`, `test/multi_profile_test.dart`,
-  `test/pipeline_share_test.dart`,
   `test/screenshots/feedback_shot_test.dart`,
   `test/screenshots/profile_shot_test.dart`.
 - Update tests that touch removed surfaces: `migration_test.dart` (add the
   v17→v18 assertions: email articles and their highlights are deleted,
-  shares/contacts/feedback caches go, only tweets remain in the outbox, and
-  the other profile's data is untouched), `share_menu_test.dart` (no Send
-  feedback), `more_from_feed_test.dart` and its shot test (no feedback
-  line), `note_draft_test.dart` and `note_draft_shot_test.dart` (no profile
-  channel), `relay_settings_test.dart` (no Nostr outbox test),
+  shares/contacts/feedback caches go, and only tweets remain in the outbox),
+  `share_menu_test.dart` (no Send feedback), `more_from_feed_test.dart` and
+  its shot test (no feedback line), `note_draft_test.dart` and
+  `note_draft_shot_test.dart` (no profile channel), `relay_settings_test.dart`
+  (no Nostr outbox test),
   `reading_settings_test.dart` (no contact-email assertion), and
   `test/screenshots/screenshot_test.dart` (Shared/Inbox absence is covered
   by the home widget tests and goldens, not this shot test).

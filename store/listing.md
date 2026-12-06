@@ -1,8 +1,8 @@
 # Google Play listing — einkreader
 
-Everything Play Console asks for, ready to paste. Assets live next to
-this file; regenerate them any time with the screenshot harness (see
-README.md here).
+Everything Play Console asks for, generated or ready to paste, except the
+fork owner's contact email below. Assets live next to this file; regenerate
+them any time with the screenshot harness (see README.md here).
 
 ## App title (max 30 chars)
 

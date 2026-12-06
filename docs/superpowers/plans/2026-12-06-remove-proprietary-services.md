@@ -114,7 +114,8 @@ git commit -m "Remove in-app feedback and the dead Nostr profile viewer"
 - Modify: `lib/models.dart` (remove `Highlight.shared`; keep `Share`/`Contact`)
 - Delete: `test/profile_test.dart`
 - Delete: `test/multi_profile_test.dart`
-- Delete: `test/pipeline_share_test.dart`
+- Replace: `test/pipeline_share_test.dart` with a slimmed test of the live
+  cases
 - Delete: `test/screenshots/profile_shot_test.dart`
 - Modify: `test/home_facets_test.dart`
 - Modify: `test/reading_settings_test.dart`
@@ -145,7 +146,7 @@ testWidgets('About shows the version, with no external service links',
   await tester.pumpWidget(MaterialApp(
       theme: buildEinkTheme(), home: const SettingsScreen()));
   await settle(tester);
-  await tester.tap(find.text('About & contact'));
+  await tester.tap(find.text('About'));
   await settle(tester);
   expect(find.textContaining('Version'), findsWidgets);
   expect(find.text('einkreader.app'), findsNothing);
@@ -180,7 +181,7 @@ Expected: FAIL — Shared tab, Profile tooltip, external About links and the pro
 - `lib/screens/settings_screen.dart`: remove the `profiles` enum value, `_mainSections` entry, switch case, `_profilesSection`, its imports of `profile_service.dart`/`profile_switcher.dart`, and the `contactEmail`/`link(...)`/external About links. Keep the description and `Version …` text.
 - `lib/widgets/share_note_dialog.dart`: remove `profile_screen.dart`/`profile_service.dart` imports, `_hasProfile`, `_profileUrl`, `_toProfile`, `_kLastProfile`, `_toProfile` checks, the profile `_checkRow`/Create-profile card, `_record`, `_ensurePublished`, profile branches in `_save`/`_shareInBackground`, and the quote-link logic in `_copyLink`; make `_copyLink` always copy `article.shareUrl`. Keep `_db` for `updateHighlightComment`, keep the Tweet check row and the "Compose an email…" action.
 - `lib/models.dart`: remove `shared` from `Highlight`'s constructor, field, `toMap`, and `fromMap`. Keep `Share` and `Contact` for now.
-- Delete `test/profile_test.dart`, `test/multi_profile_test.dart`, `test/pipeline_share_test.dart` and `test/screenshots/profile_shot_test.dart`. Keep `test/profile_storage_test.dart` (it still compiles until Task 3 removes `ProfileService`).
+- Delete `test/profile_test.dart`, `test/multi_profile_test.dart` and `test/screenshots/profile_shot_test.dart`. Replace `test/pipeline_share_test.dart` with a slimmed test of the live share cases. Keep `test/profile_storage_test.dart` (it still compiles until Task 3 removes `ProfileService`).
 - Run `flutter analyze` and remove now-unused imports.
 
 - [ ] **Step 4: Run the changed tests**

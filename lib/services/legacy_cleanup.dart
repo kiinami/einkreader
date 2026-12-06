@@ -15,9 +15,9 @@ class LegacyCleanup {
   /// email-inbox features. Runs before the first frame, so failures are
   /// logged and swallowed rather than blocking startup.
   static Future<void> run() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(doneKey) ?? false) return;
     try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(doneKey) ?? false) return;
       final obsolete = prefs.getKeys().where((key) =>
           key.startsWith('profile_') ||
           key.startsWith('feedback_') ||
@@ -30,7 +30,11 @@ class LegacyCleanup {
       }
       await prefs.setBool(doneKey, true);
     } catch (e) {
-      await AppLogService.instance.warn('Legacy cleanup failed: $e');
+      try {
+        await AppLogService.instance.warn('Legacy cleanup failed: $e');
+      } catch (_) {
+        // Logging must not block startup either.
+      }
     }
   }
 }
