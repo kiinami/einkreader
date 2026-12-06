@@ -7,11 +7,13 @@ import 'package:einkreader/models.dart';
 import 'package:einkreader/screens/article_screen.dart';
 import 'package:einkreader/screens/settings_screen.dart';
 import 'package:einkreader/services/archive_store.dart';
+import 'package:einkreader/services/page_keys.dart';
 import 'package:einkreader/services/reading_settings.dart';
 import 'package:einkreader/theme.dart';
 import 'package:einkreader/widgets/markdown_view.dart';
 import 'package:einkreader/widgets/page_breaks.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
@@ -74,6 +76,7 @@ void main() {
         buildNumber: '1',
         buildSignature: '');
     settings.debugReset();
+    PageKeys.instance.debugReset();
   });
 
   Future<void> settle(WidgetTester tester) async {
@@ -208,6 +211,84 @@ void main() {
         theme: buildEinkTheme(), home: ArticleScreen(articleId: id)));
     await settle(tester);
   }
+
+  testWidgets('paged: volume keys turn pages when enabled', (tester) async {
+    await settings.update(
+        const ReadingPrefs(paginated: true, volumePageKeys: true));
+    await openArticle(tester, longId);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeDown);
+    await settle(tester);
+    expect(find.textContaining(RegExp(r'^Page 2 / ')), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp);
+    await settle(tester);
+    expect(find.textContaining(RegExp(r'^Page 1 / ')), findsOneWidget);
+  });
+
+  testWidgets('paged: volume keys do nothing when the setting is off',
+      (tester) async {
+    await settings.update(const ReadingPrefs(paginated: true));
+    await openArticle(tester, longId);
+    await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeDown);
+    await settle(tester);
+    expect(find.textContaining(RegExp(r'^Page 1 / ')), findsOneWidget);
+  });
+
+  testWidgets('paged: a native page event turns the page', (tester) async {
+    await settings.update(
+        const ReadingPrefs(paginated: true, volumePageKeys: true));
+    await openArticle(tester, longId);
+
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'einkreader/keys',
+      const StandardMethodCodec()
+          .encodeMethodCall(const MethodCall('page', 'next')),
+      (_) {},
+    );
+    await settle(tester);
+    expect(find.textContaining(RegExp(r'^Page 2 / ')), findsOneWidget);
+  });
+
+  testWidgets('paged: volume keys stop at the first and last page',
+      (tester) async {
+    await settings.update(
+        const ReadingPrefs(paginated: true, volumePageKeys: true));
+    await openArticle(tester, longId);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp);
+    await settle(tester);
+    expect(find.textContaining(RegExp(r'^Page 1 / ')), findsOneWidget);
+
+    final bar = find.textContaining(RegExp(r'^Page \d+ / \d+$'));
+    final count = int.parse(RegExp(r'/ (\d+)')
+        .firstMatch(tester.widget<Text>(bar).data!)!
+        .group(1)!);
+    for (var i = 1; i < count; i++) {
+      await tester.tap(find.byTooltip('Next page'));
+      await settle(tester);
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeDown);
+    await settle(tester);
+    expect(find.text('Page $count / $count'), findsOneWidget);
+  });
+
+  testWidgets('paged: turning the setting off stops volume page keys',
+      (tester) async {
+    await settings.update(
+        const ReadingPrefs(paginated: true, volumePageKeys: true));
+    await openArticle(tester, longId);
+    await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeDown);
+    await settle(tester);
+    expect(find.textContaining(RegExp(r'^Page 2 / ')), findsOneWidget);
+
+    await settings.update(
+        settings.prefs.value.copyWith(volumePageKeys: false));
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeDown);
+    await settle(tester);
+    expect(find.textContaining(RegExp(r'^Page 2 / ')), findsOneWidget);
+  });
 
   testWidgets('the article uses the chosen font and margins', (tester) async {
     await settings.update(
