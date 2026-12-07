@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:xml/xml.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -30,6 +31,7 @@ void main() {
   test('export nests folders, includes only RSS and escapes XML', () async {
     final db = AppDatabase.instance;
     final news = await db.insertFolder('News & Views');
+    await db.insertFolder('Empty');
     await db.insertSource(Source(
         type: SourceType.rss,
         title: 'A & B',
@@ -59,6 +61,42 @@ void main() {
     expect(xml, contains('https://top.example/feed'));
     expect(xml, isNot(contains('someone')));
     expect(xml, isNot(contains('Twitter person')));
+
+    final document = XmlDocument.parse(xml);
+    final outlines = document.rootElement
+        .findElements('body')
+        .single
+        .childElements
+        .where((element) => element.name.local == 'outline')
+        .toList();
+    expect(outlines.map((element) => element.getAttribute('text')),
+        ['News & Views', 'Top <Feed>'],
+        reason: 'folders come first, then top-level feeds');
+    final folder = outlines.first.childElements.single;
+    expect(folder.getAttribute('type'), 'rss');
+    expect(folder.getAttribute('xmlUrl'), 'https://a.example/feed?x=1&y=2');
+    expect(xml, isNot(contains('Empty')),
+        reason: 'a folder without RSS feeds is not exported');
+  });
+
+  test('export then import round-trips quotes, ampersands and angle brackets',
+      () async {
+    const title = 'He said "hi" & <ok>';
+    const url = 'https://quotes.example/feed?a=1&b="two"<3';
+    await AppDatabase.instance.insertSource(Source(
+        type: SourceType.rss, title: title, url: url, createdAt: 1));
+
+    final file = await OpmlService().createExport(outputDir: tmp);
+    final xml = file!.readAsStringSync();
+
+    // Import into a fresh database.
+    AppDatabase.instance.debugDatabasePath = p.join(tmp.path, 'fresh.db');
+    await AppDatabase.instance.debugReset();
+    final result = await OpmlService().importXml(xml);
+
+    expect(result.added, hasLength(1));
+    expect(result.added.single.title, title);
+    expect(result.added.single.url, url);
   });
 
   test('export returns null when there are no RSS feeds', () async {

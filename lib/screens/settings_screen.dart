@@ -178,6 +178,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _backup() async {
+    if (_opmlBusy) return;
     setState(() {
       _backingUp = true;
       _backupProgress = 0;
@@ -209,6 +210,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _restore() async {
+    if (_opmlBusy) return;
     final picked = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['zip'],
@@ -279,15 +281,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _importOpml() async {
-    final picked = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['opml', 'xml'],
-    );
-    final path = picked?.files.single.path;
-    if (path == null) return;
-
+    // Stay busy while the system picker is open too, so a backup or restore
+    // cannot run underneath a pending import.
     setState(() => _importingOpml = true);
     try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['opml', 'xml'],
+      );
+      if (!mounted) return;
+      final path = picked?.files.single.path;
+      if (path == null) return;
       final xml = await File(path).readAsString();
       final result = await _opmlService.importXml(xml);
       if (!mounted) return;
@@ -789,13 +793,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         OutlinedButton.icon(
           icon: const Icon(Icons.backup_outlined),
           label: Text(_backingUp ? 'Backing up…' : 'Back up now'),
-          onPressed: _backupBusy ? null : _backup,
+          onPressed: _backupBusy || _opmlBusy ? null : _backup,
         ),
         const SizedBox(height: 8),
         OutlinedButton.icon(
           icon: const Icon(Icons.restore),
           label: Text(_restoring ? 'Restoring…' : 'Restore from backup'),
-          onPressed: _backupBusy ? null : _restore,
+          onPressed: _backupBusy || _opmlBusy ? null : _restore,
         ),
         if (_backupProgress != null) ...[
           const SizedBox(height: 16),
