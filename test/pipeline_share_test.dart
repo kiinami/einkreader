@@ -64,7 +64,11 @@ void main() {
     ArchiveStore.instance.debugConfigure(basePath: p.join(tmp.path, 'a'));
 
     final source = await db.insertSource(Source(
-        type: SourceType.rss, title: 'Feed', url: 'https://x', createdAt: 0));
+        type: SourceType.rss,
+        title: 'Feed',
+        url: 'https://x',
+        createdAt: 0,
+        lifespanSecs: 0));
     await db.insertArticleIfNew(Article(
       sourceId: source.id!,
       guid: 'a1',
@@ -74,7 +78,19 @@ void main() {
       createdAt: 100,
       fetched: 1,
     ));
-    article = (await db.getArticles()).single;
+    // A plain unread article that stays in the river — the one above carries a
+    // highlight, which the river leaves out.
+    await db.insertArticleIfNew(Article(
+      sourceId: source.id!,
+      guid: 'a2',
+      title: 'Plain Story',
+      contentMarkdown: 'body',
+      publishedAt: 100,
+      createdAt: 100,
+      fetched: 1,
+    ));
+    article =
+        (await db.getArticles()).firstWhere((a) => a.title == 'Unread Story');
     await db.insertHighlight(Highlight(
         articleId: article.id!,
         text: 'the passage lives here',
@@ -304,7 +320,7 @@ void main() {
     expect(find.textContaining('No sources yet'), findsNothing);
     await settle(tester);
     await settle(tester);
-    expect(find.text('Unread Story'), findsOneWidget,
+    expect(find.text('Plain Story'), findsOneWidget,
         reason: 'the feed appears directly');
   });
 }

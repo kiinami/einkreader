@@ -34,7 +34,8 @@ void main() {
         type: SourceType.rss,
         title: title,
         url: 'https://$title.example',
-        createdAt: 0));
+        createdAt: 0,
+        lifespanSecs: 0));
     Future<Article> addArticle(Source source, String name,
         {int read = 0, int fetched = 1}) async {
       await db.insertArticleIfNew(Article(

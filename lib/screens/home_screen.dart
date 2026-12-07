@@ -2,12 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../db/app_database.dart';
 import '../models.dart';
 import '../services/app_log.dart';
 import '../services/archive_store.dart';
 import '../services/outbox_service.dart';
+import '../services/river.dart';
+import '../services/river_session.dart';
 import '../services/share_service.dart';
 import '../services/sync_service.dart';
 import '../widgets/article_feed.dart';
@@ -62,6 +65,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   List<Article> _articles = [];
   List<Highlight> _highlights = [];
 
+  /// The river: what the Feed tab shows — `River.filter` of [_articles],
+  /// with read/saved/favorite/highlighted and expired articles removed.
+  List<Article> _river = [];
+
+  /// New arrivals since the last visit, whose row has come on screen this
+  /// visit. Once every one is shown, the waterline gives way to the closure.
+  final Set<int> _shownThisSession = {};
+
   /// ★ filter on the Read tab (Favorites folded in as a chip).
   bool _readFavoritesOnly = false;
 
@@ -93,6 +104,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   StreamSubscription<SyncProgress>? _progressSub;
   StreamSubscription<void>? _logSub;
   StreamSubscription<String>? _shareSub;
+
+  /// Anchors the waterline (and the visit): created from [SharedPreferences]
+  /// once the first frame is up.
+  RiverSession? _session;
+  int? _riverAnchorAt;
+
+  /// The ambient closure phrase, picked once per visit by time of day.
+  String? _closureMessage;
 
   @override
   void initState() {
@@ -136,6 +155,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         if (imported > 0 && mounted) _load();
       });
     }
+    // The visit's anchor comes from disk, so it needs the same async pass as
+    // everything else; reading it in a post-frame callback keeps the first
+    // build free of an awaited future.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      final session = RiverSession(prefs);
+      _session = session;
+      final visit = await session.beginVisit(DateTime.now().millisecondsSinceEpoch);
+      if (!mounted) return;
+      setState(() {
+        _riverAnchorAt = visit.anchorAt;
+        _closureMessage = _timeOfDayClosure();
+      });
+    });
   }
 
   @override
@@ -150,11 +183,37 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final now = DateTime.now().millisecondsSinceEpoch;
     // Leaving the app (or the screen going to sleep) ends the visit.
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
+      _session?.pause(now);
       _recordShown();
+    } else if (state == AppLifecycleState.resumed) {
+      _resumeVisit(now);
     }
+  }
+
+  /// Reopens the river visit after the app comes back: a new anchor after a
+  /// long absence, and the closure re-arms once a fresh batch arrives.
+  Future<void> _resumeVisit(int now) async {
+    final session = _session;
+    if (session == null) return;
+    final visit = await session.beginVisit(now);
+    if (!mounted) return;
+    setState(() {
+      _riverAnchorAt = visit.anchorAt;
+      if (visit.newSession) _shownThisSession.clear();
+    });
+    await _load();
+  }
+
+  /// The ambient closure line for the current time of day.
+  String _timeOfDayClosure() {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'A quiet morning.';
+    if (hour < 18) return 'The current is still.';
+    return 'A peaceful evening.';
   }
 
   /// Records the articles shown on screen this visit as seen.
@@ -253,6 +312,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _sourceTitles = {for (final s in sources) s.id!: s.title};
         _developerMode = developerMode;
         _everLoaded = true;
+        _river = River.filter(
+          articles,
+          {for (final s in sources) s.id!: s},
+          nowMs: DateTime.now().millisecondsSinceEpoch,
+          highlightedIds: {for (final h in highlights) h.articleId},
+        );
         if (!_developerMode && _tab == _HomeTab.debug) {
           _tab = _HomeTab.feed;
         }
@@ -767,26 +832,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Marks [ids] as seen, with an Undo in case the tap was a slip.
-  Future<void> _markSeen(List<int> ids) async {
-    await _db.markArticlesSeen(ids);
-    await _load();
-    if (!mounted) return;
-    showNotice(
-      context,
-      ids.length == 1
-          ? '1 article marked as seen'
-          : '${ids.length} articles marked as seen',
-      action: SnackBarAction(
-        label: 'Undo',
-        onPressed: () async {
-          await _db.markArticlesSeen(ids, seen: false);
-          _load();
-        },
-      ),
-    );
-  }
-
   /// Feed tab: a swipable filter strip above the article list — "All" first,
   /// then folders, then top-level sources, each group alphabetical. A stable
   /// order preserves the reader's spatial memory of where each chip lives.
@@ -795,14 +840,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// centered call-to-action replaces the feed.
   Widget _buildFeed() {
     if (!_everLoaded) return const SizedBox.shrink();
-    final total = <int, int>{};
-    final unread = <int, int>{};
-    for (final article in _articles) {
-      total[article.sourceId] = (total[article.sourceId] ?? 0) + 1;
-      if (article.isNew) {
-        unread[article.sourceId] = (unread[article.sourceId] ?? 0) + 1;
-      }
-    }
     if (_sourceTitles.isEmpty) {
       return _EmptySourcesView(
         onAdd: _openAddSource,
@@ -815,71 +852,66 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _SourceFilter filterFor(int id) => _SourceFilter(
       id: id,
       title: _sourceTitles[id] ?? 'Unknown',
-      unread: unread[id] ?? 0,
-      total: total[id] ?? 0,
     );
 
     final folderOf = {for (final s in _sources) s.id!: s.folderId};
+
+    // Structural chips: every configured top-level source keeps its chip
+    // whether or not its river currently has anything in it.
     final topSources =
-        total.keys
-            .where((id) => folderOf[id] == null)
-            .map(filterFor)
+        _sources
+            .where((s) => folderOf[s.id] == null)
+            .map((s) => filterFor(s.id!))
             .toList()
           ..sort(compareFilters);
 
-    // A folder appears once any of its sources has articles; its counts
-    // aggregate over its members.
+    // A non-empty folder (one with any member source) keeps its chip too.
     final folders = <_FolderFilter>[];
     for (final folder in _folders) {
-      final memberIds =
-          total.keys.where((id) => folderOf[id] == folder.id).toList();
-      if (memberIds.isEmpty) continue;
-      final members = memberIds.map(filterFor).toList()..sort(compareFilters);
+      final members =
+          _sources
+              .where((s) => folderOf[s.id] == folder.id)
+              .map((s) => filterFor(s.id!))
+              .toList()
+            ..sort(compareFilters);
+      if (members.isEmpty) continue;
       folders.add(
-        _FolderFilter(
-          id: folder.id!,
-          title: folder.title,
-          unread: members.fold(0, (sum, m) => sum + m.unread),
-          total: members.fold(0, (sum, m) => sum + m.total),
-          members: members,
-        ),
+        _FolderFilter(id: folder.id!, title: folder.title, members: members),
       );
     }
     folders.sort(
       (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
     );
 
-    // Fall back to "All" if the selection no longer has any articles.
+    // The selection survives while the source (or folder) still exists — an
+    // emptied river does not fall back to "All".
     final selectedId =
-        total.containsKey(_feedSourceId) ? _feedSourceId : null;
+        _sources.any((s) => s.id == _feedSourceId) ? _feedSourceId : null;
     final selectedFolderId =
         folders.any((f) => f.id == _feedFolderId) ? _feedFolderId : null;
-    var articles =
+    var river =
         selectedFolderId != null
-            ? _articles
-                .where((a) => folderOf[a.sourceId] == selectedFolderId)
-                .toList()
+            ? _river
+                  .where((a) => folderOf[a.sourceId] == selectedFolderId)
+                  .toList()
             : selectedId == null
-            ? _articles
-            : _articles.where((a) => a.sourceId == selectedId).toList();
+            ? _river
+            : _river.where((a) => a.sourceId == selectedId).toList();
 
     // A Twitter source is a folder of accounts: selecting it reveals a
-    // second chip row with every bookmarked author, alphabetical.
+    // second chip row with every bookmarked author, alphabetical. The
+    // authors come from the river, not from every article ever seen.
     List<_AuthorFilter>? authorRow;
     final selectedSource =
         selectedId == null
             ? null
             : _sources.where((s) => s.id == selectedId).firstOrNull;
     if (selectedSource?.type == SourceType.twitterBookmarks) {
-      final byAuthor = <String, ({int unread, int total})>{};
-      for (final article in articles) {
+      final byAuthor = <String, int>{};
+      for (final article in river) {
         final author = article.author;
         if (author == null || author.isEmpty) continue;
-        final counts = byAuthor[author] ?? (unread: 0, total: 0);
-        byAuthor[author] = (
-          unread: counts.unread + (article.isNew ? 1 : 0),
-          total: counts.total + 1,
-        );
+        byAuthor[author] = (byAuthor[author] ?? 0) + 1;
       }
       // With many one-off accounts the strip gets noisy: past 10 authors,
       // only those with 2+ bookmarks keep a chip; the rest collapse into
@@ -888,9 +920,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       var othersSet = <String>{};
       if (entries.length > 10) {
         othersSet = {
-          for (final e in entries.where((e) => e.value.total < 2)) e.key,
+          for (final e in entries.where((e) => e.value < 2)) e.key,
         };
-        entries = entries.where((e) => e.value.total >= 2).toList();
+        entries = entries.where((e) => e.value >= 2).toList();
       }
       // Twitter accounts are alphabetical.
       entries.sort(
@@ -898,37 +930,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       );
       authorRow = [
         for (final entry in entries)
-          _AuthorFilter(
-            name: entry.key,
-            label: entry.key,
-            unread: entry.value.unread,
-          ),
+          _AuthorFilter(name: entry.key, label: entry.key),
       ];
       if (othersSet.isNotEmpty) {
         authorRow.add(
-          _AuthorFilter(
-            name: _othersAuthor,
-            label: 'Others',
-            unread: othersSet.fold(
-              0,
-              (sum, name) => sum + (byAuthor[name]?.unread ?? 0),
-            ),
-          ),
+          const _AuthorFilter(name: _othersAuthor, label: 'Others'),
         );
       }
       final selectedAuthor = _feedAuthor;
       if (selectedAuthor == _othersAuthor && othersSet.isNotEmpty) {
-        articles = articles.where((a) => othersSet.contains(a.author)).toList();
+        river = river.where((a) => othersSet.contains(a.author)).toList();
       } else if (selectedAuthor != null &&
           authorRow.any((a) => a.name == selectedAuthor)) {
-        articles = articles.where((a) => a.author == selectedAuthor).toList();
+        river = river.where((a) => a.author == selectedAuthor).toList();
       }
     }
-    final allUnread = unread.values.fold(0, (sum, value) => sum + value);
+
+    // The waterline (or, once every new article has been shown this visit,
+    // the closure) is driven by the whole river, not the filtered slice.
+    final newIds = River.newIds(_river, _riverAnchorAt);
+    final showClosure = _riverAnchorAt != null &&
+        (newIds.isEmpty || newIds.every(_shownThisSession.contains));
 
     // Resume reading obeys the chip filters: computed from the filtered
-    // list, so selecting a source/folder/author narrows it too.
-    final currentReads = ResumeReadingSection.currentReads(articles);
+    // river, so selecting a source/folder/author narrows it too.
+    final currentReads = ResumeReadingSection.currentReads(river);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -938,7 +964,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           sources: topSources,
           selectedId: selectedId,
           selectedFolderId: selectedFolderId,
-          allUnread: allUnread,
           syncingSourceIds: _syncingSourceIds,
           errorSourceIds: SyncService.instance.sourceErrors.keys.toSet(),
           authors: authorRow,
@@ -978,18 +1003,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ? () => _reconnectTwitter(selectedSource)
                     : null,
           ),
-        // Catching up without pretending to have read: marks what this view
-        // shows (all, a folder, a source or an author) as seen, so the
-        // chips and bold titles only flag what arrives next.
-        if (articles.any((a) => a.isNew))
-          _MarkSeenBar(
-            count: articles.where((a) => a.isNew).length,
-            onPressed:
-                () => _markSeen([
-                  for (final a in articles)
-                    if (a.isNew) a.id!,
-                ]),
-          ),
         if (currentReads.isNotEmpty)
           ResumeReadingSection(
             articles: currentReads,
@@ -998,16 +1011,36 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         Expanded(
           child: ArticleFeed(
-            articles: articles,
+            articles: river,
             sourceTitles: _sourceTitles,
             emptyMessage: 'No articles yet.\n\nPull to sync, or manage sources '
                 'in Settings.',
+            waterlineAnchorAt: _riverAnchorAt,
+            closureMessage: showClosure ? _closureMessage : null,
             onChanged: _load,
-            onShown: (article) => _shownIds.add(article.id!),
+            onShown: _onArticleShown,
           ),
         ),
       ],
     );
+  }
+
+  /// Called for every article row that comes on screen in the feed: record
+  /// it as seen, remember it as shown this visit, and — once the last new
+  /// arrival is on screen — flip to the closure after this frame.
+  void _onArticleShown(Article article) {
+    final id = article.id!;
+    _shownIds.add(id);
+    final alreadyShown = _shownThisSession.contains(id);
+    _shownThisSession.add(id);
+    if (alreadyShown) return;
+    final newIds = River.newIds(_river, _riverAnchorAt);
+    if (newIds.isEmpty || !newIds.every(_shownThisSession.contains)) return;
+    // The closure condition just became true: schedule one rebuild once the
+    // current build (which triggered this callback) is done.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
   }
 }
 
@@ -1070,36 +1103,24 @@ class _EmptySourcesView extends StatelessWidget {
   }
 }
 
-/// One selectable source in the Feed filter strip, with its unread and total
-/// item counts.
+/// One selectable source in the Feed filter strip.
 class _SourceFilter {
   final int id;
   final String title;
-  final int unread;
-  final int total;
 
-  const _SourceFilter({
-    required this.id,
-    required this.title,
-    required this.unread,
-    required this.total,
-  });
+  const _SourceFilter({required this.id, required this.title});
 }
 
-/// A folder chip in the Feed filter strip: aggregate counts over its member
-/// sources, which its contextual menu lists.
+/// A folder chip in the Feed filter strip: its contextual menu lists its
+/// member sources.
 class _FolderFilter {
   final int id;
   final String title;
-  final int unread;
-  final int total;
   final List<_SourceFilter> members;
 
   const _FolderFilter({
     required this.id,
     required this.title,
-    required this.unread,
-    required this.total,
     required this.members,
   });
 }
@@ -1109,12 +1130,7 @@ class _FolderFilter {
 class _AuthorFilter {
   final String name;
   final String label;
-  final int unread;
-  const _AuthorFilter({
-    required this.name,
-    required this.label,
-    required this.unread,
-  });
+  const _AuthorFilter({required this.name, required this.label});
 }
 
 /// Horizontally swipable strip of filter chips shown above the feed: "All"
@@ -1131,7 +1147,6 @@ class _SourceFilterBar extends StatelessWidget {
   final List<_SourceFilter> sources;
   final int? selectedId;
   final int? selectedFolderId;
-  final int allUnread;
   final Set<int> syncingSourceIds;
 
   /// Sources whose last refresh failed — their chips carry a warning icon.
@@ -1164,7 +1179,6 @@ class _SourceFilterBar extends StatelessWidget {
     required this.sources,
     required this.selectedId,
     required this.selectedFolderId,
-    required this.allUnread,
     required this.syncingSourceIds,
     required this.errorSourceIds,
     required this.onSelected,
@@ -1196,7 +1210,6 @@ class _SourceFilterBar extends StatelessWidget {
   Widget _sourceChip(_SourceFilter source) {
     final chip = _SourceChip(
       label: source.title,
-      count: source.unread,
       selected: selectedId == source.id,
       syncing: syncingSourceIds.contains(source.id),
       error: errorSourceIds.contains(source.id),
@@ -1251,7 +1264,6 @@ class _SourceFilterBar extends StatelessWidget {
                 chip:
                     (highlighted) => _SourceChip(
                       label: 'All',
-                      count: allUnread,
                       selected: selectedId == null && selectedFolderId == null,
                       highlighted: highlighted,
                       syncing: false,
@@ -1269,7 +1281,6 @@ class _SourceFilterBar extends StatelessWidget {
                             highlighted
                                 ? Icons.folder_open
                                 : Icons.folder_outlined,
-                        count: folder.unread,
                         // Selected for the folder itself or a source inside it,
                         // whose chip lives in the second row.
                         selected:
@@ -1302,7 +1313,6 @@ class _SourceFilterBar extends StatelessWidget {
               chips: [
                 _SourceChip(
                   label: 'All',
-                  count: authors!.fold(0, (sum, a) => sum + a.unread),
                   selected: selectedAuthor == null,
                   syncing: false,
                   onTap: () => onAuthorSelected(null),
@@ -1310,7 +1320,6 @@ class _SourceFilterBar extends StatelessWidget {
                 for (final author in authors!)
                   _SourceChip(
                     label: author.label,
-                    count: author.unread,
                     selected: selectedAuthor == author.name,
                     syncing: false,
                     onTap: () => onAuthorSelected(author.name),
@@ -1502,46 +1511,9 @@ class _DraggableSourceChipState extends State<_DraggableSourceChip> {
   }
 }
 
-/// Slim row above the feed offering to mark its new articles as seen.
-/// Seen is not read: they lose their bold and their count on the chips, but
-/// stay out of the Read tab, which keeps listing only what was read.
-class _MarkSeenBar extends StatelessWidget {
-  final int count;
-  final VoidCallback onPressed;
-
-  const _MarkSeenBar({required this.count, required this.onPressed});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 2, 8, 2),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(width: 1)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              count == 1 ? '1 new article' : '$count new articles',
-              style: const TextStyle(fontSize: 14),
-            ),
-          ),
-          TextButton.icon(
-            icon: const Icon(Icons.done_all, size: 20),
-            label: const Text(
-              'Mark all as seen',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-            ),
-            onPressed: onPressed,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Flat, e-ink friendly pill: solid black when selected, outlined otherwise,
-/// with a trailing unread count when there is one.
+/// Flat, e-ink friendly pill: solid black when selected, outlined otherwise.
+/// The Read and Highlights facet rows still pass a trailing [count]; the
+/// Feed's filter strip never does.
 class _SourceChip extends StatefulWidget {
   final String label;
   final int count;
@@ -1570,7 +1542,7 @@ class _SourceChip extends StatefulWidget {
 
   const _SourceChip({
     required this.label,
-    required this.count,
+    this.count = 0,
     required this.selected,
     required this.syncing,
     required this.onTap,

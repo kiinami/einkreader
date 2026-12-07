@@ -41,7 +41,8 @@ void main() {
           type: SourceType.rss,
           title: title,
           url: 'https://$title.example',
-          createdAt: 0));
+          createdAt: 0,
+          lifespanSecs: 0));
       if (folderId != null) await db.setSourceFolder(source.id!, folderId);
       await db.insertArticleIfNew(Article(
         sourceId: source.id!,

@@ -35,13 +35,15 @@ void main() {
         type: SourceType.twitterBookmarks,
         title: 'Bookmarks',
         url: 'ada',
-        createdAt: 0));
+        createdAt: 0,
+        lifespanSecs: 0));
     twitterId = twitter.id!;
     final rss = await db.insertSource(Source(
         type: SourceType.rss,
         title: 'Alpha',
         url: 'https://alpha.example',
-        createdAt: 0));
+        createdAt: 0,
+        lifespanSecs: 0));
     rssId = rss.id!;
     for (final source in [twitter, rss]) {
       await db.insertArticleIfNew(Article(

@@ -160,7 +160,8 @@ void main() {
           type: SourceType.twitterBookmarks,
           title: 'Twitter Bookmarks',
           url: 'xdamman',
-          createdAt: 0));
+          createdAt: 0,
+          lifespanSecs: 0));
       // 2 recurring authors (2 bookmarks each) + 10 one-offs = 12 authors.
       var guid = 0;
       Future<void> add(String author, String title) =>
