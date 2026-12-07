@@ -85,7 +85,7 @@ class AppDatabase {
         debugDatabasePath ?? join(await getDatabasesPath(), 'einkreader.db');
     _db = await openDatabase(
       path,
-      version: 18,
+      version: 19,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -120,198 +120,28 @@ class AppDatabase {
     _ftsReady = false;
   }
 
-  /// Adds a column unless the table already has it. Every ADD COLUMN
-  /// migration must go through this: a step may run against a table that a
-  /// LATER step's shape already includes (the v0.2.0 lockout: step 8 created
-  /// the outbox from a shared constant step 10 had since extended, so the
-  /// duplicate ALTER threw and the whole upgrade rolled back, locking users
-  /// out of an intact database).
-  Future<void> _addColumnIfMissing(
-      Database db, String table, String column, String definition) async {
-    final info = await db.rawQuery('PRAGMA table_info($table)');
-    if (info.any((row) => row['name'] == column)) return;
-    await db.execute('ALTER TABLE $table ADD COLUMN $column $definition');
-  }
-
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    if (oldVersion < 2) {
-      await _addColumnIfMissing(
-          db, 'articles', 'read_later', 'INTEGER NOT NULL DEFAULT 0');
-      await _addColumnIfMissing(
-          db, 'articles', 'favorite', 'INTEGER NOT NULL DEFAULT 0');
+    // Breaking change: anything older than the river schema is discarded.
+    // Enumerate rather than list tables: pre-v18 databases also carry
+    // shares, contacts and the Nostr caches.
+    final objects = await db.rawQuery(
+        "SELECT name, type, sql FROM sqlite_master "
+        "WHERE name NOT LIKE 'sqlite_%'");
+    for (final row in objects.where((r) => r['type'] == 'trigger')) {
+      await db.execute('DROP TRIGGER IF EXISTS "${row['name']}"');
     }
-    if (oldVersion < 3) {
-      await _addColumnIfMissing(db, 'articles', 'url_key', 'TEXT');
-      await db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_articles_url_key ON articles(url_key)',
-      );
-      // Backfill the canonical key for existing rows so dedup works against
-      // already-stored articles.
-      final rows = await db.query('articles', columns: ['id', 'url']);
-      for (final row in rows) {
-        final key = Article.canonicalUrl(row['url'] as String?);
-        if (key != null) {
-          await db.update(
-            'articles',
-            {'url_key': key},
-            where: 'id = ?',
-            whereArgs: [row['id']],
-          );
-        }
-      }
+    for (final row in objects.where((r) => r['type'] == 'view')) {
+      await db.execute('DROP VIEW IF EXISTS "${row['name']}"');
     }
-    if (oldVersion < 4) {
-      await _addColumnIfMissing(
-          db, 'articles', 'scroll_position', 'REAL NOT NULL DEFAULT 0');
-      await _addColumnIfMissing(db, 'articles', 'scrolled_at', 'INTEGER');
+    for (final row in objects.where((r) =>
+        r['type'] == 'table' && '${r['sql']}'.startsWith('CREATE VIRTUAL'))) {
+      await db.execute('DROP TABLE IF EXISTS "${row['name']}"');
     }
-    if (oldVersion < 5) {
-      await _addColumnIfMissing(db, 'articles', 'via_article_id', 'INTEGER');
+    for (final row in objects.where((r) =>
+        r['type'] == 'table' && !'${r['sql']}'.startsWith('CREATE VIRTUAL'))) {
+      await db.execute('DROP TABLE IF EXISTS "${row['name']}"');
     }
-    if (oldVersion < 6) {
-      // Frozen historical shape: migration steps must never reuse a live
-      // constant that later steps may extend.
-      await db.execute('''
-        CREATE TABLE IF NOT EXISTS folders (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          title TEXT NOT NULL,
-          created_at INTEGER NOT NULL
-        )
-      ''');
-      await _addColumnIfMissing(db, 'sources', 'folder_id', 'INTEGER');
-    }
-    if (oldVersion < 7) {
-      await _addColumnIfMissing(db, 'sources', 'description', 'TEXT');
-    }
-    if (oldVersion < 8) {
-      // Frozen as 0.1.15 shipped it (no kind/payload — step 10 adds those).
-      await db.execute('''
-        CREATE TABLE IF NOT EXISTS outbox (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          text TEXT NOT NULL,
-          quote_tweet_id TEXT,
-          created_at INTEGER NOT NULL,
-          attempts INTEGER NOT NULL DEFAULT 0,
-          last_error TEXT
-        )
-      ''');
-    }
-    if (oldVersion < 9) {
-      await _addColumnIfMissing(db, 'highlights', 'comment', 'TEXT');
-      await _addColumnIfMissing(
-          db, 'highlights', 'shared', 'INTEGER NOT NULL DEFAULT 0');
-    }
-    if (oldVersion < 10) {
-      await _addColumnIfMissing(
-          db, 'outbox', 'kind', "TEXT NOT NULL DEFAULT 'tweet'");
-      await _addColumnIfMissing(db, 'outbox', 'payload', 'TEXT');
-    }
-    if (oldVersion < 11) {
-      // Frozen historical shape: migration steps must never reuse a live
-      // constant that later steps may extend (the tables are dropped again
-      // by the v18 step, but this step must keep working as it shipped).
-      await db.execute('''
-        CREATE TABLE IF NOT EXISTS contacts (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          name TEXT NOT NULL,
-          channel TEXT NOT NULL DEFAULT 'email',
-          address TEXT NOT NULL,
-          created_at INTEGER NOT NULL
-        )
-      ''');
-      await db.execute('''
-        CREATE TABLE IF NOT EXISTS shares (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          highlight_id INTEGER NOT NULL,
-          medium TEXT NOT NULL,
-          recipient TEXT,
-          ref TEXT,
-          created_at INTEGER NOT NULL
-        )
-      ''');
-    }
-    if (oldVersion < 12) {
-      // Profiles namespace their sources (articles/highlights follow via
-      // source_id). The original table's UNIQUE(type, url) must widen to
-      // include profile_id, which SQLite only allows via a rebuild —
-      // guarded and id-preserving (articles reference source ids).
-      await db.execute('''
-        CREATE TABLE IF NOT EXISTS sources_v12 (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          type TEXT NOT NULL,
-          title TEXT NOT NULL,
-          url TEXT NOT NULL,
-          description TEXT,
-          folder_id INTEGER,
-          profile_id TEXT NOT NULL DEFAULT 'default',
-          created_at INTEGER NOT NULL,
-          UNIQUE(type, url, profile_id)
-        )
-      ''');
-      await db.execute(
-        'INSERT OR IGNORE INTO sources_v12 '
-        '(id, type, title, url, description, folder_id, created_at) '
-        'SELECT id, type, title, url, description, folder_id, created_at '
-        'FROM sources',
-      );
-      await db.execute('DROP TABLE sources');
-      await db.execute('ALTER TABLE sources_v12 RENAME TO sources');
-    }
-    if (oldVersion < 13) {
-      // When each article was read, so the Read tab lists by reading time.
-      await _addColumnIfMissing(db, 'articles', 'read_at', 'INTEGER');
-    }
-    if (oldVersion < 14) {
-      // Frozen historical shape (these caches are dropped by the v18 step).
-      await db.execute('''
-        CREATE TABLE IF NOT EXISTS nostr_events (
-          id TEXT PRIMARY KEY,
-          kind INTEGER NOT NULL,
-          pubkey TEXT NOT NULL,
-          created_at INTEGER NOT NULL,
-          json TEXT NOT NULL
-        )
-      ''');
-      await db.execute('''
-        CREATE TABLE IF NOT EXISTS nostr_profiles (
-          pubkey TEXT PRIMARY KEY,
-          json TEXT NOT NULL,
-          fetched_at INTEGER NOT NULL
-        )
-      ''');
-    }
-    if (oldVersion < 15) {
-      // Outbox items refused for good stop being retried.
-      await _addColumnIfMissing(
-          db, 'outbox', 'held', 'INTEGER NOT NULL DEFAULT 0');
-    }
-    if (oldVersion < 16) {
-      // A linked-list post's own page, shared instead of the page it links
-      // to; filled in by the next sync of the feed.
-      await _addColumnIfMissing(db, 'articles', 'page_url', 'TEXT');
-    }
-    if (oldVersion < 17) {
-      // Seen in the feed ("Mark all as seen") without being read.
-      await _addColumnIfMissing(db, 'articles', 'seen_at', 'INTEGER');
-    }
-    if (oldVersion < 18) {
-      // The inbox is gone: drop its articles, then its source.
-      await db.execute('''
-        DELETE FROM articles
-        WHERE source_id IN (SELECT id FROM sources WHERE type = 'email')
-      ''');
-      // Their highlights have no article to render under any more.
-      await db.execute('''
-        DELETE FROM highlights
-        WHERE article_id NOT IN (SELECT id FROM articles)
-      ''');
-      await db.execute("DELETE FROM sources WHERE type = 'email'");
-      await db.execute('DROP TABLE IF EXISTS shares');
-      await db.execute('DROP TABLE IF EXISTS contacts');
-      await db.execute('DROP TABLE IF EXISTS nostr_events');
-      await db.execute('DROP TABLE IF EXISTS nostr_profiles');
-      await db.execute("DELETE FROM outbox WHERE kind <> 'tweet'");
-    }
+    await _onCreate(db, newVersion);
   }
 
   static const _createOutboxSql = '''
@@ -347,6 +177,7 @@ class AppDatabase {
         folder_id INTEGER,
         profile_id TEXT NOT NULL DEFAULT 'default',
         created_at INTEGER NOT NULL,
+        lifespan_secs INTEGER NOT NULL DEFAULT 259200,
         UNIQUE(type, url, profile_id)
       )
     ''');
@@ -375,6 +206,14 @@ class AppDatabase {
         page_url TEXT,
         seen_at INTEGER,
         UNIQUE(source_id, guid)
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE discarded_articles (
+        source_id INTEGER NOT NULL,
+        guid TEXT NOT NULL,
+        discarded_at INTEGER NOT NULL,
+        PRIMARY KEY(source_id, guid)
       )
     ''');
     await db.execute(
@@ -462,6 +301,16 @@ class AppDatabase {
       whereArgs: [id],
     );
     await AppLogService.instance.info('Edited source #$id title: $title');
+  }
+
+  Future<void> updateSourceLifespan(int id, int secs) async {
+    final db = await database;
+    await db.update(
+      'sources',
+      {'lifespan_secs': secs},
+      where: 'id = ? AND profile_id = ?',
+      whereArgs: [id, activeProfile],
+    );
   }
 
   Future<void> updateSourceDescription(int id, String description) async {
@@ -929,6 +778,7 @@ class AppDatabase {
       title: 'Saved Links',
       url: url,
       createdAt: DateTime.now().millisecondsSinceEpoch,
+      lifespanSecs: 0,
     ));
   }
 

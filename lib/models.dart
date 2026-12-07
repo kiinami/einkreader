@@ -64,6 +64,8 @@ class Folder {
 }
 
 class Source {
+  static const defaultLifespanSecs = 259200;
+
   final int? id;
   final SourceType type;
   final String title;
@@ -77,6 +79,7 @@ class Source {
   /// The folder this source lives in; null = top level.
   final int? folderId;
   final int createdAt;
+  final int lifespanSecs;
 
   const Source({
     this.id,
@@ -86,9 +89,10 @@ class Source {
     this.description,
     this.folderId,
     required this.createdAt,
+    this.lifespanSecs = defaultLifespanSecs,
   });
 
-  Source copyWith({int? id, String? title}) => Source(
+  Source copyWith({int? id, String? title, int? lifespanSecs}) => Source(
         id: id ?? this.id,
         type: type,
         title: title ?? this.title,
@@ -96,6 +100,7 @@ class Source {
         description: description,
         folderId: folderId,
         createdAt: createdAt,
+        lifespanSecs: lifespanSecs ?? this.lifespanSecs,
       );
 
   Map<String, Object?> toMap() => {
@@ -106,6 +111,7 @@ class Source {
         'description': description,
         'folder_id': folderId,
         'created_at': createdAt,
+        'lifespan_secs': lifespanSecs,
       };
 
   static Source fromMap(Map<String, Object?> m) => Source(
@@ -116,7 +122,31 @@ class Source {
         description: m['description'] as String?,
         folderId: m['folder_id'] as int?,
         createdAt: m['created_at'] as int,
+        lifespanSecs: (m['lifespan_secs'] as int?) ?? defaultLifespanSecs,
       );
+}
+
+class LifespanPreset {
+  final String label;
+  final String shortLabel;
+  final int seconds;
+
+  const LifespanPreset(this.label, this.shortLabel, this.seconds);
+
+  static const presets = [
+    LifespanPreset('3 hours', '3h', 10800),
+    LifespanPreset('8 hours', '8h', 28800),
+    LifespanPreset('18 hours', '18h', 64800),
+    LifespanPreset('3 days', '3d', 259200),
+    LifespanPreset('7 days', '7d', 604800),
+    LifespanPreset('Keep forever', 'forever', 0),
+  ];
+
+  static String labelFor(int secs) =>
+      presets.firstWhere((preset) => preset.seconds == secs).label;
+
+  static String shortLabelFor(int secs) =>
+      presets.firstWhere((preset) => preset.seconds == secs).shortLabel;
 }
 
 class Article {
