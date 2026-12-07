@@ -425,6 +425,59 @@ class ArchiveStore {
     );
   }
 
+  /// Deletes the `.md` mirror for [article] only when its frontmatter
+  /// identifies the same article. The filename alone is not authoritative:
+  /// same-day articles with the same title can collide.
+  Future<bool> deleteArticleMirror({
+    required Source source,
+    required Article article,
+  }) async {
+    final date = articleDate(article);
+    final base = await _base();
+    final file = File(
+      p.join(
+        base,
+        sourceDir(date, source.title),
+        '${dayStamp(date)}-${slug(article.title)}.md',
+      ),
+    );
+    if (!await file.exists()) return false;
+
+    final content = await file.readAsString();
+    final articleUrl = article.url ?? '';
+    final belongsToArticle = articleUrl.isNotEmpty
+        ? _frontmatterValue(content, 'url') == articleUrl
+        : _frontmatterValue(content, 'title') == article.title;
+    if (!belongsToArticle) return false;
+
+    await file.delete();
+    try {
+      final directory = file.parent;
+      if (await directory.exists() && await directory.list().isEmpty) {
+        await directory.delete();
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  static String? _frontmatterValue(String content, String key) {
+    final lines = content.split('\n');
+    if (lines.isEmpty || lines.first.trimRight() != '---') return null;
+    final closing = lines.indexWhere((line) => line.trimRight() == '---', 1);
+    if (closing < 0) return null;
+
+    for (final line in lines.skip(1).take(closing - 1)) {
+      final colon = line.indexOf(':');
+      if (colon < 0 || line.substring(0, colon).trim() != key) continue;
+      var value = line.substring(colon + 1).trim();
+      if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+        value = value.substring(1, value.length - 1);
+      }
+      return value;
+    }
+    return null;
+  }
+
   /// Copies [article] (and its images) into `YYYY/favorites/`, so a favorited
   /// or highlighted article survives even if its source is later removed.
   Future<void> copyToFavorites({

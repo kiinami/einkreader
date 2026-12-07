@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:einkreader/db/app_database.dart';
 import 'package:einkreader/models.dart';
+import 'package:einkreader/services/archive_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -142,5 +143,134 @@ void main() {
       await db.isArticleDiscarded(sourceId: source.id!, guid: 'g1'),
       isFalse,
     );
+  });
+
+  group('archive mirrors', () {
+    late Directory tempDir;
+    late Source source;
+    late Article article;
+
+    setUp(() {
+      tempDir = Directory.systemTemp.createTempSync('river_mirror');
+      ArchiveStore.instance.debugConfigure(basePath: tempDir.path);
+      source = const Source(
+        type: SourceType.rss,
+        title: 'Alpha',
+        url: 'https://a.example',
+        createdAt: 0,
+      );
+      final date = DateTime(2026, 10, 5).millisecondsSinceEpoch;
+      article = Article(
+        sourceId: 1,
+        guid: 'story',
+        title: 'Story',
+        url: 'https://a.example/story',
+        publishedAt: date,
+        createdAt: date,
+      );
+    });
+
+    tearDown(() {
+      tempDir.deleteSync(recursive: true);
+    });
+
+    File mirrorFile() => File(
+      p.join(
+        tempDir.path,
+        ArchiveStore.sourceDir(ArchiveStore.articleDate(article), source.title),
+        '${ArchiveStore.dayStamp(ArchiveStore.articleDate(article))}-'
+        '${ArchiveStore.slug(article.title)}.md',
+      ),
+    );
+
+    test('deletes the mirror whose frontmatter matches the article', () async {
+      final file = mirrorFile();
+      await file.create(recursive: true);
+      await file.writeAsString(
+        '---\ntitle: "Story"\nsource: "Alpha"\n'
+        'url: "https://a.example/story"\n---\n\nbody',
+      );
+
+      expect(
+        await ArchiveStore.instance.deleteArticleMirror(
+          source: source,
+          article: article,
+        ),
+        isTrue,
+      );
+      expect(file.existsSync(), isFalse);
+      expect(Directory(p.dirname(file.path)).existsSync(), isFalse);
+    });
+
+    test(
+      'keeps a colliding mirror that belongs to a different article',
+      () async {
+        final file = mirrorFile();
+        await file.create(recursive: true);
+        const contents =
+            '---\ntitle: "Story"\nsource: "Alpha"\n'
+            'url: "https://a.example/other"\n---\n\nother body';
+        await file.writeAsString(contents);
+
+        expect(
+          await ArchiveStore.instance.deleteArticleMirror(
+            source: source,
+            article: article,
+          ),
+          isFalse,
+        );
+        expect(file.existsSync(), isTrue);
+        expect(await file.readAsString(), contents);
+      },
+    );
+
+    test('matches the title when the article has no URL', () async {
+      final file = mirrorFile();
+      await file.create(recursive: true);
+      await file.writeAsString('---\ntitle: "Story"\nurl: ""\n---\n\nbody');
+      final noUrlArticle = Article(
+        sourceId: article.sourceId,
+        guid: article.guid,
+        title: article.title,
+        createdAt: article.createdAt,
+        publishedAt: article.publishedAt,
+      );
+
+      expect(
+        await ArchiveStore.instance.deleteArticleMirror(
+          source: source,
+          article: noUrlArticle,
+        ),
+        isTrue,
+      );
+      expect(file.existsSync(), isFalse);
+    });
+
+    test('keeps a mirror without frontmatter', () async {
+      final file = mirrorFile();
+      await file.create(recursive: true);
+      const contents = '# Story\n\nbody';
+      await file.writeAsString(contents);
+
+      expect(
+        await ArchiveStore.instance.deleteArticleMirror(
+          source: source,
+          article: article,
+        ),
+        isFalse,
+      );
+      expect(file.existsSync(), isTrue);
+      expect(await file.readAsString(), contents);
+    });
+
+    test('returns false when the mirror is missing', () async {
+      expect(
+        await ArchiveStore.instance.deleteArticleMirror(
+          source: source,
+          article: article,
+        ),
+        isFalse,
+      );
+    });
   });
 }
