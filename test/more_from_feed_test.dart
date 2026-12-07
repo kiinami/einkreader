@@ -110,9 +110,10 @@ void main() {
     expect(find.text('Body of story 5'), findsOneWidget);
   });
 
-  testWidgets('"See all" opens the feed when more are unread', (tester) async {
+  testWidgets('"See all from this feed" opens the feed', (tester) async {
     await open(tester);
-    await tester.tap(find.text('See all 7 unread ›'));
+    expect(find.textContaining('unread'), findsNothing);
+    await tester.tap(find.text('See all from this feed ›'));
     await settle(tester);
     expect(find.text('story 1'), findsOneWidget);
   });

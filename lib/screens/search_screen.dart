@@ -458,9 +458,9 @@ class _HighlightResult extends StatelessWidget {
   }
 }
 
-/// A matched article: bold title when unread, a "source · author · date"
-/// meta line and — when the match is in the body — a one-line context
-/// snippet. Unread rows swipe right to mark read, exactly like the feed.
+/// A matched article: a "source · author · date" meta line and — when the
+/// match is in the body — a one-line context snippet. Unread rows swipe right
+/// to mark read, exactly like the feed.
 class _ArticleResult extends StatelessWidget {
   final Article article;
   final String? sourceTitle;
@@ -502,7 +502,7 @@ class _ArticleResult extends StatelessWidget {
         style: TextStyle(
           fontSize: 17,
           height: 1.3,
-          fontWeight: article.isNew ? FontWeight.w700 : FontWeight.w400,
+          fontWeight: FontWeight.w400,
         ),
       ),
       subtitle: (meta.isEmpty && snippet == null)

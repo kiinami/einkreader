@@ -1,5 +1,6 @@
 // The Read tab lists articles by when they were read, not by publication
-// date — and day headers follow the reading time too.
+// date — and day headers follow the reading time too. A starred-but-unread
+// article has no home outside the river, so it appears under ★ Favorites.
 import 'dart:io';
 
 import 'package:einkreader/db/app_database.dart';
@@ -46,6 +47,26 @@ void main() {
     await add('Fresh news read earlier',
         now.subtract(const Duration(days: 1)),
         now.subtract(const Duration(hours: 1)));
+    // A starred article that hasn't been read yet: the river leaves it out
+    // (it's favorited) and "All" lists only read articles, so ★ Favorites
+    // is its only home.
+    await db.insertArticleIfNew(Article(
+      sourceId: source.id!,
+      guid: 'unread favorite',
+      title: 'Unread favorite',
+      contentMarkdown: 'Body',
+      publishedAt: DateTime(2019, 1, 1).millisecondsSinceEpoch,
+      createdAt: DateTime(2019, 1, 1).millisecondsSinceEpoch,
+      fetched: 1,
+      read: 0,
+    ));
+    final unreadFavorite = (await db.getArticles())
+        .firstWhere((a) => a.title == 'Unread favorite');
+    await db.setFavorite(unreadFavorite.id!, true);
+    // Favorite one read article too: under ★ it sorts above the unread one.
+    final readFavorite = (await db.getArticles())
+        .firstWhere((a) => a.title == 'Old essay read today');
+    await db.setFavorite(readFavorite.id!, true);
   });
 
   testWidgets('Read tab orders by reading time', (tester) async {
@@ -65,6 +86,47 @@ void main() {
     expect(find.text('2020'), findsNothing);
     expect(find.textContaining('WEDNESDAY, JANUARY 1'), findsNothing,
         reason: 'headers follow the reading date, not publication');
+  });
+
+  testWidgets('a favorited-but-unread article appears under ★ Favorites',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+        theme: buildEinkTheme(), home: const HomeScreen()));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Read'));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+
+    // "All" lists only read articles: the unread favorite stays hidden.
+    expect(find.text('Unread favorite'), findsNothing);
+
+    await tester.tap(find.text('★ Favorites'));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+
+    // Both favorites show; the read one sorts before the unread one, and the
+    // non-favorite read article stays out.
+    expect(find.text('Old essay read today'), findsOneWidget);
+    expect(find.text('Unread favorite'), findsOneWidget);
+    expect(find.text('Fresh news read earlier'), findsNothing);
+    final readY = tester.getTopLeft(find.text('Old essay read today')).dy;
+    final unreadY = tester.getTopLeft(find.text('Unread favorite')).dy;
+    expect(readY, lessThan(unreadY));
+
+    // Unfavoriting the unread favorite removes it again.
+    await tester.tap(find.descendant(
+      of: find.widgetWithText(ListTile, 'Unread favorite'),
+      matching: find.byTooltip('Remove from Favorites'),
+    ));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    expect(find.text('Unread favorite'), findsNothing);
+    expect(find.text('Old essay read today'), findsOneWidget);
   });
 
   test('marking read records the time; unread clears it', () async {

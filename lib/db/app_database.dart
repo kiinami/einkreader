@@ -844,16 +844,6 @@ class AppDatabase {
     return stats;
   }
 
-  Future<Map<int, int>> unreadCountsBySource() async {
-    final db = await database;
-    final rows = await db.rawQuery(
-      'SELECT source_id, COUNT(*) AS c FROM articles WHERE read = 0 '
-      'AND $_profileSources GROUP BY source_id',
-      [activeProfile],
-    );
-    return {for (final row in rows) row['source_id'] as int: row['c'] as int};
-  }
-
   // ------------------------------------------------------------ saved links
 
   /// URL marker for the built-in Saved Links source (not a fetchable feed).

@@ -58,8 +58,6 @@ class _ArticleScreenState extends State<ArticleScreen> {
   /// The feed's latest other unread articles, listed under the article.
   List<Article> _moreFromFeed = [];
 
-  /// All of the feed's unread articles, this one excluded ("See all 12").
-  int _unreadInFeed = 0;
   String _selectedText = '';
 
   /// Text size, typeface, margins and paging (Settings → Reading).
@@ -139,9 +137,6 @@ class _ArticleScreenState extends State<ArticleScreen> {
         ? <Article>[]
         : await _db.getUnreadFromSource(article.sourceId,
             exceptId: article.id!);
-    final unread = more.isEmpty
-        ? 0
-        : (await _db.unreadCountsBySource())[article!.sourceId] ?? 0;
     if (!mounted) return;
     setState(() {
       _article = article;
@@ -149,7 +144,6 @@ class _ArticleScreenState extends State<ArticleScreen> {
       _source = source;
       _highlights = highlights;
       _moreFromFeed = more;
-      _unreadInFeed = unread - (article?.read == 0 ? 1 : 0);
     });
     // One-time per article (not on highlight/reprocess reloads, which also
     // land here): restore the saved position or auto-read a short article.
@@ -1096,8 +1090,8 @@ class _ArticleScreenState extends State<ArticleScreen> {
   }
 
   /// Everything after the article's text: favorite and share, then "More
-  /// from" the feed's latest unread articles (new ones bold, as in the feed,
-  /// each with its date).
+  /// from" the feed's latest unread articles (each with its date) and a link
+  /// to the feed itself.
   List<Widget> _articleEnd(Article article) {
     final more = _moreFromFeed;
     return [
@@ -1106,8 +1100,8 @@ class _ArticleScreenState extends State<ArticleScreen> {
         const SizedBox(height: 32),
         _sectionLabel('More from $_feedTitle'),
         for (final a in more) _dateRightRow(a),
-        _seeAllLink(),
       ],
+      _seeAllLink(),
     ];
   }
 
@@ -1124,11 +1118,8 @@ class _ArticleScreenState extends State<ArticleScreen> {
         : DateFormat('MMM d, y').format(date);
   }
 
-  TextStyle _titleStyle(Article a, double size) => TextStyle(
-        fontSize: size,
-        height: 1.3,
-        fontWeight: a.isNew ? FontWeight.w700 : FontWeight.w400,
-      );
+  TextStyle _titleStyle(double size) =>
+      TextStyle(fontSize: size, height: 1.3, fontWeight: FontWeight.w400);
 
   Widget _favoriteButton(Article article) => OutlinedButton.icon(
         icon: Icon(article.favorite == 1 ? Icons.star : Icons.star_border),
@@ -1185,7 +1176,7 @@ class _ArticleScreenState extends State<ArticleScreen> {
                 child: Text(a.displayTitle,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: _titleStyle(a, 17)),
+                    style: _titleStyle(17)),
               ),
               const SizedBox(width: 12),
               Text(_shortDate(a), style: const TextStyle(fontSize: 14)),
@@ -1194,18 +1185,17 @@ class _ArticleScreenState extends State<ArticleScreen> {
         ),
       );
 
-  /// "See all 12 unread in Stratechery ›": the feed itself.
+  /// "See all from this feed ›": the feed's full list, whenever the article
+  /// belongs to a known source.
   Widget _seeAllLink() {
-    if (_source == null || _unreadInFeed <= _moreFromFeed.length) {
-      return const SizedBox.shrink();
-    }
+    if (_source == null) return const SizedBox.shrink();
     return Align(
       alignment: Alignment.centerRight,
       child: InkWell(
         onTap: _openFeed,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Text('See all $_unreadInFeed unread ›',
+          child: Text('See all from this feed ›',
               style: const TextStyle(
                   fontSize: 16, decoration: TextDecoration.underline)),
         ),

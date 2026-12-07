@@ -24,7 +24,6 @@ class _SourcesScreenState extends State<SourcesScreen> {
   final _db = AppDatabase.instance;
   List<Source> _sources = [];
   List<Folder> _folders = [];
-  Map<int, int> _unread = {};
   Map<int, SourceStats> _stats = {};
 
   @override
@@ -36,13 +35,11 @@ class _SourcesScreenState extends State<SourcesScreen> {
   Future<void> _load() async {
     final sources = await _db.getSources();
     final folders = await _db.getFolders();
-    final unread = await _db.unreadCountsBySource();
     final stats = await _db.sourceStats();
     if (!mounted) return;
     setState(() {
       _sources = sources;
       _folders = folders;
-      _unread = unread;
       _stats = stats;
     });
   }
@@ -138,8 +135,6 @@ class _SourcesScreenState extends State<SourcesScreen> {
 
   /// A folder row is also a drop target: drag a source onto it to file it.
   Widget _folderTile(Folder folder, List<Source> members) {
-    final unread =
-        members.fold(0, (sum, s) => sum + (_unread[s.id] ?? 0));
     return DragTarget<Source>(
       key: ValueKey('folder-${folder.id}'),
       onWillAcceptWithDetails: (details) =>
@@ -159,8 +154,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
               style:
                   const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
           subtitle: Text(
-              '${members.length} source${members.length == 1 ? '' : 's'}'
-              '${unread > 0 ? ' · $unread unread' : ''}',
+              '${members.length} source${members.length == 1 ? '' : 's'}',
               style: const TextStyle(fontSize: 13)),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,

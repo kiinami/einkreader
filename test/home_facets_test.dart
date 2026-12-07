@@ -118,6 +118,19 @@ void main() {
     expect(find.text('Story A1'), findsOneWidget);
   });
 
+  testWidgets('Feed chips have no numbers; Read keeps per-source counts',
+      (tester) async {
+    await pumpHome(tester, const ValueKey('feed-no-counts'));
+
+    // Beta has two read stories, but the Feed's source chips carry no count.
+    expect(find.text('2'), findsNothing);
+
+    await tester.tap(find.text('Read'));
+    await settle(tester);
+    // On the Read tab the same "2" is the Beta facet count.
+    expect(find.text('2'), findsOneWidget);
+  });
+
   testWidgets('To Read tab: read articles leave it for the Read tab',
       (tester) async {
     await pumpHome(tester, const ValueKey('to-read'));

@@ -162,4 +162,21 @@ void main() {
         .firstWhere((s) => s.id == local.id);
     expect(moved.folderId, news.id);
   });
+
+  testWidgets('folder subtitle counts members, never unread', (tester) async {
+    // "Local Paper" has one unread article; filed under "News" the folder
+    // subtitle still says only "1 source", with no unread count.
+    await tester.runAsync(() => db.setSourceFolder(local.id!, news.id));
+    addTearDown(() async {
+      await tester.runAsync(() => db.setSourceFolder(local.id!, null));
+    });
+    await tester.pumpWidget(MaterialApp(
+      theme: buildEinkTheme(),
+      home: const SourcesScreen(),
+    ));
+    await settle(tester);
+
+    expect(find.text('1 source'), findsOneWidget);
+    expect(find.textContaining('unread'), findsNothing);
+  });
 }

@@ -454,14 +454,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         // Most recently read first. Articles read before reading times
         // were recorded fall back to their publication date.
         int readTime(Article a) => a.readAt ?? a.publishedAt ?? a.createdAt;
-        final readAll =
-            _articles
-                .where(
-                  (a) =>
-                      a.read == 1 && (!_readFavoritesOnly || a.favorite == 1),
-                )
-                .toList()
-              ..sort((a, b) => readTime(b).compareTo(readTime(a)));
+        // ★ Favorites folds unread favorites in: a starred-but-unread article
+        // has no other home. That mixed list sorts by when each was read,
+        // falling back to when it arrived.
+        int favoriteTime(Article a) => a.readAt ?? a.listedAt;
+        final readAll = _readFavoritesOnly
+            ? (_articles.where((a) => a.favorite == 1).toList()
+                  ..sort((a, b) => favoriteTime(b).compareTo(favoriteTime(a))))
+            : (_articles.where((a) => a.read == 1).toList()
+                  ..sort((a, b) => readTime(b).compareTo(readTime(a))));
         final readCounts = <int, int>{};
         for (final a in readAll) {
           readCounts[a.sourceId] = (readCounts[a.sourceId] ?? 0) + 1;
@@ -504,7 +505,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             Expanded(
               child: ArticleFeed(
                 articles: read,
-                dateOf: readTime,
+                dateOf: _readFavoritesOnly ? favoriteTime : readTime,
                 // Everything here is read: no need to say so on each row.
                 showReadMark: false,
                 sourceTitles: _sourceTitles,
