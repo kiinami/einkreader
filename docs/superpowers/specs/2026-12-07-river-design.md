@@ -18,8 +18,8 @@ visit, and an ambient-closure message appears once you have seen it.
 "Deleted" is literal: the row, the stored Markdown, the cached images and the
 archive mirror file go, and the same item is never fetched again. Read,
 saved, favorited, highlighted and half-read articles are kept. Everything
-else is let go, including the existing backlog on the first sync after the
-upgrade (see [Migration](#9-migration-and-the-first-discard)).
+else is let go, and the upgrade to this version starts from a clean library
+(see [Upgrade](#9-upgrade-a-clean-slate)).
 
 Folders already are Currents and stay as they are. Voices, colour themes and
 motion are out of scope: this is an e-ink screen.
@@ -69,8 +69,10 @@ motion are out of scope: this is an e-ink screen.
   caps, not a blue tint.
 - Flutter 3.44.2; `flutter analyze` and `flutter test` are gates.
 - SQLite schema is versioned in `lib/db/app_database.dart`. This change bumps
-  it to 19, adds an `oldVersion < 19` step, uses `_addColumnIfMissing`, and
-  extends `test/migration_test.dart` with a frozen v18 fixture, per AGENTS.md.
+  it to 19. Upgrades are a breaking reset: `_onUpgrade` drops every table and
+  recreates the schema. No data is preserved. This is explicitly accepted —
+  the library is single-user and losing it on update is fine — so there is no
+  `_addColumnIfMissing` step and no data-preserving migration test.
 - Offline-first: the purge runs against the local database and filesystem; it
   must work with no network.
 - Backups zip the SQLite database plus the archive. A discarded article is
@@ -85,8 +87,8 @@ motion are out of scope: this is an e-ink screen.
    are purged at the end of their lifespan. It is the only version that
    actually stops being an inbox: nothing accumulates, so there is nothing to
    clear, and "caught up" is true by construction. Cost: irreversible
-   deletion, a tombstone table, archive and image cleanup, and a migration
-   that discards the existing backlog.
+   deletion, a tombstone table, archive and image cleanup, and an upgrade
+   that starts from a clean library.
 2. **Calm river without purge**. Same feed filtering, waterline and closure,
    but items are only hidden and stay searchable forever. Cheaper and
    reversible, but the archive still grows without bound and the hidden
@@ -352,7 +354,7 @@ unchanged and takes priority when there are no sources at all.
 ### 7. Files touched
 
 - `lib/models.dart` — lifespan field, presets, defaults.
-- `lib/db/app_database.dart` — schema v19, migration, tombstone table and
+- `lib/db/app_database.dart` — schema v19, upgrade wipe, tombstone table and
   checks, source lifespan writes, tombstone cleanup on source delete.
 - `lib/services/sync_service.dart` — `discardExpiredArticles`, hook into
   `syncAll`, `articleExists`/`insertArticleIfNew` tombstones (the DB methods
@@ -414,35 +416,44 @@ New/updated `test/river_feed_test.dart` (widget):
 - a configured source keeps its chip when its river is empty and stays
   selected, showing the closure screen.
 
-`test/migration_test.dart`: frozen v18 fixture → all sources gain
-`lifespan_secs = 259200`, `savedLinks` becomes 0, the tombstone table exists,
-and existing articles are otherwise untouched.
+`test/migration_test.dart`: opening a pre-river (v17/v18) database wipes it —
+sources, articles and highlights are empty — and leaves the v19 schema
+(`sources.lifespan_secs`, `discarded_articles`) in place.
 
 `test/mark_seen_test.dart` and the home facet tests lose their count/bold
 assertions or are replaced by the river feed test. Golden screenshots:
 regenerate and commit after the feed and sources screens change.
 
-### 9. Migration and the first discard
+### 9. Upgrade: a clean slate
 
-Database version 19:
+Database version 19. This is a deliberate breaking change: there is no
+migration.
 
-- add `sources.lifespan_secs INTEGER NOT NULL DEFAULT 259200`;
-- set `lifespan_secs = 0` for `type = 'savedLinks'`;
-- create `discarded_articles` if missing.
+- `_onCreate` grows the new shape (`sources.lifespan_secs`, the
+  `discarded_articles` table).
+- `_onUpgrade` drops every table, trigger and FTS index, then runs
+  `_onCreate`. The whole library — sources, articles, highlights, outbox,
+  folders, tombstones — is gone on the first launch after the update.
+- The lifespan column therefore starts at its 3-day default for every source
+  the reader adds again; `savedLinks` is created as "Keep forever" the first
+  time it is needed.
 
-**This is destructive and deliberate:** every existing non-saved source gets
-3 days, so the first discard after the upgrade deletes the unread backlog
-older than three days (read, saved, favorited, highlighted and half-read
-articles excepted). Nothing is recoverable except from a backup taken before
-the upgrade. If that is not wanted on the day of the upgrade, set the sources
-to "Keep forever" before syncing; the design does not add a confirmation
-dialog or an undo.
+Consequences, accepted in advance:
+
+- Re-add sources after upgrading. An old backup restored into this build is
+  also wiped on open, so it is not a way around the reset; backups taken from
+  this version onward behave normally.
+- There is no confirmation dialog and no undo. The first launch eats the
+  library.
 
 ## Risks
 
 - **Irreversible by design.** Silent deletion is the feature; the only safety
   nets are the exemptions and a backup. The lifespan is shown on each source
   so it is never invisible.
+- **The update itself wipes the library.** Sources must be re-added, and
+  pre-upgrade backups are not recoverable through this build (they are wiped
+  on open too). Explicitly accepted for this single-user library.
 - **A source that re-serves old GUIDs** (X bookmarks, a feed with a long
   window) cannot resurrect items because of the tombstones. Tombstones are
   kept forever; the cost is negligible.
