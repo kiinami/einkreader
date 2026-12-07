@@ -73,4 +73,144 @@ void main() {
     final file = await OpmlService().createExport(outputDir: tmp);
     expect(file, isNull);
   });
+
+  test('import recreates nested folders and keeps top-level feeds', () async {
+    const xml = '''<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0"><head><title>x</title></head><body>
+  <outline text="Tech">
+    <outline text="Alpha" type="rss" xmlUrl="https://alpha.example/feed"/>
+    <outline text="Beta" title="Beta Blog" type="rss"
+             xmlUrl="https://beta.example/feed"/>
+  </outline>
+  <outline text="Top" type="rss" xmlUrl="https://top.example/feed"/>
+</body></opml>''';
+
+    final result = await OpmlService().importXml(xml);
+    expect(result.added, hasLength(3));
+    expect(result.skipped, 0);
+
+    final sources = await AppDatabase.instance.getSources();
+    final folders = await AppDatabase.instance.getFolders();
+    final tech = folders.firstWhere((f) => f.title == 'Tech');
+    final alpha =
+        sources.firstWhere((s) => s.url == 'https://alpha.example/feed');
+    final beta =
+        sources.firstWhere((s) => s.url == 'https://beta.example/feed');
+    final top = sources.firstWhere((s) => s.url == 'https://top.example/feed');
+
+    expect(alpha.title, 'Alpha');
+    expect(alpha.folderId, tech.id);
+    expect(beta.title, 'Beta Blog');
+    expect(beta.folderId, tech.id);
+    expect(top.folderId, isNull);
+  });
+
+  test('import reuses an existing folder with the same name', () async {
+    await AppDatabase.instance.insertFolder('Tech');
+    const xml = '''<opml version="2.0"><body>
+    <outline text="Tech">
+      <outline text="A" xmlUrl="https://a.example/feed"/>
+    </outline>
+  </body></opml>''';
+
+    await OpmlService().importXml(xml);
+    expect(
+        (await AppDatabase.instance.getFolders())
+            .where((f) => f.title.toLowerCase() == 'tech'),
+        hasLength(1));
+  });
+
+  test('import skips existing and repeated URLs and reports counts', () async {
+    await AppDatabase.instance.insertSource(Source(
+        type: SourceType.rss,
+        title: 'Existing',
+        url: 'https://old.example/feed',
+        createdAt: 1));
+    const xml = '''<opml version="2.0"><body>
+    <outline text="Old" xmlUrl="https://old.example/feed"/>
+    <outline text="New" xmlUrl="https://new.example/feed"/>
+    <outline text="New again" xmlUrl="https://new.example/feed"/>
+  </body></opml>''';
+
+    final result = await OpmlService().importXml(xml);
+    expect(result.added, hasLength(1));
+    expect(result.skipped, 2);
+    expect(await AppDatabase.instance.getSources(), hasLength(2));
+  });
+
+  test('import falls back title -> text -> host -> URL and decodes entities',
+      () async {
+    const xml = '''<opml version="2.0"><body>
+    <outline title="A &amp; B" text="Text loses"
+             xmlUrl="https://amp.example/feed?a=1&amp;b=2"/>
+    <outline text="Text wins" xmlUrl="https://two.example/feed"/>
+    <outline xmlUrl="https://three.example/feed"/>
+    <outline xmlUrl="/not/a/url"/>
+  </body></opml>''';
+
+    final result = await OpmlService().importXml(xml);
+    expect(result.added.map((s) => s.title), [
+      'A & B',
+      'Text wins',
+      'three.example',
+      '/not/a/url',
+    ]);
+    expect(result.added.first.url, 'https://amp.example/feed?a=1&b=2');
+  });
+
+  test('import uses the category attribute when there is no outline folder',
+      () async {
+    const xml = '''<opml version="2.0"><body>
+    <outline text="Cat" category="/Tech/Web,/News"
+             xmlUrl="https://cat.example/feed"/>
+  </body></opml>''';
+
+    await OpmlService().importXml(xml);
+    final folder = (await AppDatabase.instance.getFolders()).single;
+    expect(folder.title, 'Web');
+  });
+
+  test('import flattens deep folders and ignores empty folder names', () async {
+    const xml = '''<opml version="2.0"><body>
+    <outline text="Outer">
+      <outline text="">
+        <outline text="Inner">
+          <outline text="Deep" xmlUrl="https://deep.example/feed"/>
+        </outline>
+      </outline>
+    </outline>
+  </body></opml>''';
+
+    await OpmlService().importXml(xml);
+    final folders = await AppDatabase.instance.getFolders();
+    expect(folders.map((f) => f.title), ['Inner']);
+    final source = (await AppDatabase.instance.getSources()).single;
+    expect(source.folderId, folders.single.id);
+  });
+
+  test('import tolerates a leading BOM', () async {
+    const xml = '\uFEFF<opml version="2.0"><body>'
+        '<outline text="A" xmlUrl="https://a.example/feed"/>'
+        '</body></opml>';
+    final result = await OpmlService().importXml(xml);
+    expect(result.added, hasLength(1));
+  });
+
+  test('import rejects non-OPML input without writing anything', () async {
+    await expectLater(OpmlService().importXml('<html><body>hello</body></html>'),
+        throwsFormatException);
+    await expectLater(
+        OpmlService().importXml('not xml at all'), throwsFormatException);
+    expect(await AppDatabase.instance.getSources(), isEmpty);
+    expect(await AppDatabase.instance.getFolders(), isEmpty);
+  });
+
+  test('import with no feeds creates nothing', () async {
+    const xml = '<opml version="2.0"><body>'
+        '<outline text="Empty folder"/></body></opml>';
+    final result = await OpmlService().importXml(xml);
+    expect(result.added, isEmpty);
+    expect(result.skipped, 0);
+    expect(await AppDatabase.instance.getFolders(), isEmpty);
+  });
 }
