@@ -7,6 +7,15 @@ import 'package:xml/xml.dart';
 import '../db/app_database.dart';
 import '../models.dart';
 
+/// What an import changed: the sources it inserted and how many feed entries
+/// were skipped because they were already subscribed (or repeated in the file).
+class OpmlImport {
+  final List<Source> added;
+  final int skipped;
+
+  const OpmlImport({required this.added, required this.skipped});
+}
+
 /// Exports RSS subscriptions as OPML 2.0 and imports OPML files back into
 /// sources and folders. OPML cannot describe Twitter, Nostr or Saved Links
 /// sources, so only [SourceType.rss] sources take part.
@@ -16,6 +25,87 @@ class OpmlService {
   final AppDatabase _db;
 
   OpmlService({AppDatabase? database}) : _db = database ?? AppDatabase.instance;
+
+  /// Adds the RSS feeds in [xmlString] to the library. Import is additive and
+  /// trusts the file: no feed is fetched to validate it. Folders are recreated
+  /// (or reused by name) and already-subscribed URLs are skipped.
+  Future<OpmlImport> importXml(String xmlString) async {
+    final source =
+        xmlString.startsWith('\uFEFF') ? xmlString.substring(1) : xmlString;
+    XmlDocument doc;
+    try {
+      doc = XmlDocument.parse(source);
+    } on XmlException {
+      throw const FormatException('Not an OPML file');
+    }
+    if (doc.rootElement.name.local != 'opml') {
+      throw const FormatException('Not an OPML file');
+    }
+    XmlElement? body;
+    for (final element in doc.findAllElements('body')) {
+      body = element;
+      break;
+    }
+    if (body == null) throw const FormatException('Not an OPML file');
+
+    final existing = await _db.getSources();
+    final seen = {
+      for (final source in existing)
+        if (source.type == SourceType.rss) source.url.trim(),
+    };
+    final folders = await _db.getFolders();
+    final folderIds = {
+      for (final folder in folders) folder.title.toLowerCase(): folder.id,
+    };
+    final added = <Source>[];
+    var skipped = 0;
+    var index = 0;
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    Future<int?> folderIdFor(String? name) async {
+      if (name == null) return null;
+      final key = name.toLowerCase();
+      final existingId = folderIds[key];
+      if (existingId != null) return existingId;
+      final folder = await _db.insertFolder(name);
+      folderIds[key] = folder.id;
+      return folder.id;
+    }
+
+    Future<void> walk(XmlElement parent, String? folderName) async {
+      for (final element in parent.childElements
+          .where((element) => element.name.local == 'outline')) {
+        final url = _nonBlank(_attr(element, 'xmlUrl'));
+        if (url != null) {
+          if (!seen.add(url)) {
+            skipped++;
+            continue;
+          }
+          final folder =
+              folderName ?? _categoryFolder(_attr(element, 'category'));
+          final title = _nonBlank(_attr(element, 'title')) ??
+              _nonBlank(_attr(element, 'text')) ??
+              _titleFromUrl(url);
+          final folderId = await folderIdFor(folder);
+          final inserted = await _db.insertSource(Source(
+            type: SourceType.rss,
+            title: title,
+            url: url,
+            folderId: folderId,
+            createdAt: now + index++,
+          ));
+          added.add(inserted);
+        } else {
+          final name = _nonBlank(_attr(element, 'title')) ??
+              _nonBlank(_attr(element, 'text'));
+          await walk(element, name ?? folderName);
+        }
+      }
+    }
+
+    await walk(body, null);
+    return OpmlImport(added: added, skipped: skipped);
+  }
 
   /// Writes the current RSS subscriptions to [fileName] in [outputDir]
   /// (defaults to the temp directory), or returns null when there is nothing
@@ -77,5 +167,40 @@ class OpmlService {
       'title': source.title,
       'xmlUrl': source.url,
     });
+  }
+
+  /// OPML exports vary in attribute casing, so match names case-insensitively.
+  static String? _attr(XmlElement element, String name) {
+    for (final attribute in element.attributes) {
+      if (attribute.name.local.toLowerCase() == name.toLowerCase()) {
+        return attribute.value;
+      }
+    }
+    return null;
+  }
+
+  static String? _nonBlank(String? value) {
+    final trimmed = value?.trim();
+    return trimmed == null || trimmed.isEmpty ? null : trimmed;
+  }
+
+  static String? _categoryFolder(String? raw) {
+    if (raw == null) return null;
+    for (final entry in raw.split(',')) {
+      final cleaned = entry.trim();
+      if (cleaned.isEmpty) continue;
+      final parts = cleaned
+          .split('/')
+          .map((part) => part.trim())
+          .where((part) => part.isNotEmpty)
+          .toList();
+      if (parts.isNotEmpty) return parts.last;
+    }
+    return null;
+  }
+
+  static String _titleFromUrl(String url) {
+    final host = Uri.tryParse(url)?.host ?? '';
+    return host.isEmpty ? url : host;
   }
 }
