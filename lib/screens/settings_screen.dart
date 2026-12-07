@@ -16,6 +16,7 @@ import '../services/app_log.dart';
 import '../services/archive_store.dart';
 import '../services/backup_service.dart';
 import '../services/build_config.dart';
+import '../services/opml_service.dart';
 import '../services/sync_service.dart';
 import '../services/update_service.dart';
 import '../services/errors.dart';
@@ -75,12 +76,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
   int? _downloadPct;
 
   final _backupService = BackupService();
+  final _opmlService = OpmlService();
 
   /// Separate flags so backing up only relabels its own button; both buttons
   /// are still disabled while either operation runs.
   bool _backingUp = false;
   bool _restoring = false;
   bool get _backupBusy => _backingUp || _restoring;
+
+  /// OPML is small and local, so it has its own busy state away from backups.
+  bool _exportingOpml = false;
+  bool _importingOpml = false;
+  bool get _opmlBusy => _exportingOpml || _importingOpml;
 
   /// 0..1 while backing up or restoring (zipping runs in the background).
   double? _backupProgress;
@@ -242,6 +249,57 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _backupProgress = null;
         });
       }
+    }
+  }
+
+  Future<void> _exportOpml() async {
+    setState(() => _exportingOpml = true);
+    try {
+      final file = await _opmlService.createExport();
+      if (!mounted) return;
+      if (file == null) {
+        _toast('No RSS feeds to export.');
+        return;
+      }
+      await Share.shareXFiles([XFile(file.path)],
+          subject: 'einkreader subscriptions',
+          text: 'einkreader RSS subscriptions');
+    } catch (e) {
+      if (mounted) _toast(friendlyError(e, doing: 'exporting subscriptions'));
+    } finally {
+      if (mounted) setState(() => _exportingOpml = false);
+    }
+  }
+
+  Future<void> _importOpml() async {
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['opml', 'xml'],
+    );
+    final path = picked?.files.single.path;
+    if (path == null) return;
+
+    setState(() => _importingOpml = true);
+    try {
+      final xml = await File(path).readAsString();
+      final result = await _opmlService.importXml(xml);
+      if (!mounted) return;
+      if (result.added.isEmpty && result.skipped == 0) {
+        _toast('No RSS feeds found in that file.');
+      } else {
+        final n = result.added.length;
+        _toast('Added $n feed${n == 1 ? '' : 's'}, '
+            'skipped ${result.skipped} already subscribed.');
+      }
+      unawaited(SyncService.instance.syncSources(result.added));
+    } on FormatException {
+      if (mounted) {
+        _toast("That file doesn't look like an OPML subscription list.");
+      }
+    } catch (e) {
+      if (mounted) _toast(friendlyError(e, doing: 'importing subscriptions'));
+    } finally {
+      if (mounted) setState(() => _importingOpml = false);
     }
   }
 
@@ -656,6 +714,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
             style: const TextStyle(fontSize: 14),
           ),
         ],
+        const SizedBox(height: 24),
+        const Divider(),
+        const SizedBox(height: 12),
+        const Text('Subscriptions (OPML)',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        const Text(
+            "Move your RSS feeds to and from other reader apps. Folders are "
+            "kept; X and Nostr sources aren't included.",
+            style: TextStyle(fontSize: 14)),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.upload_file),
+          label: Text(_exportingOpml ? 'Exporting…' : 'Export subscriptions'),
+          onPressed: _backupBusy || _opmlBusy ? null : _exportOpml,
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.file_open),
+          label: Text(_importingOpml ? 'Importing…' : 'Import subscriptions'),
+          onPressed: _backupBusy || _opmlBusy ? null : _importOpml,
+        ),
       ];
 
   List<Widget> _developerSection() => [
