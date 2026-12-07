@@ -539,7 +539,9 @@ class SyncService {
   /// Lets go of articles past their source's lifespan: unread and untouched
   /// ones are deleted (tombstoned so a later sync can't resurrect them),
   /// along with their archive mirror and any stored images nothing else
-  /// references. Silent: a failure is logged and the next run retries.
+  /// references. The row deletion re-checks the purge predicate, so an
+  /// article opened, read, saved, favorited or highlighted since selection
+  /// survives. Silent: a failure is logged and the next run retries.
   /// Returns how many articles were discarded.
   Future<int> discardExpiredArticles({DateTime? now}) async {
     if (_discarding) return 0;
@@ -549,29 +551,39 @@ class SyncService {
       final batch = await _db.expiredArticles(
           nowMs: at.millisecondsSinceEpoch, openArticleId: openArticleId);
       if (batch.isEmpty) return 0;
-      final refs = <String>{};
-      for (final a in batch) {
-        refs.addAll(ArchiveStore.localImages(a.contentMarkdown ?? ''));
+      // The transaction re-checks each row: only the returned articles are
+      // really gone, and only their mirror/images may be cleaned up.
+      final deleted =
+          await _db.discardArticles(batch, openArticleId: openArticleId);
+      if (deleted.isEmpty) return 0;
+      // The rows are committed; a cleanup failure must not hide that or
+      // drop the count. It is logged and the next pass retries the files.
+      try {
+        final refs = <String>{};
+        for (final a in deleted) {
+          refs.addAll(ArchiveStore.localImages(a.contentMarkdown ?? ''));
+        }
+        final sources = <int, Source?>{};
+        for (final a in deleted) {
+          final s = sources[a.sourceId] ??= await _db.getSource(a.sourceId);
+          // A source can vanish between selection and lookup (the user
+          // removed it): skip that article's mirror and keep going, so one
+          // missing source never aborts the rest of the cleanup.
+          if (s == null) continue;
+          await _archive.deleteArticleMirror(source: s, article: a);
+        }
+        final orphans = <String>{};
+        for (final rel in refs) {
+          if (!await _db.anyArticleReferences(rel)) orphans.add(rel);
+        }
+        if (orphans.isNotEmpty) await _archive.deleteImages(orphans);
+      } catch (e) {
+        await AppLogService.instance
+            .warn('River cleanup after discard failed: $e');
       }
-      final sources = <int, Source?>{};
-      final deletable = <Article>[];
-      for (final a in batch) {
-        final s = sources[a.sourceId] ??= await _db.getSource(a.sourceId);
-        // A source can vanish between selection and lookup (the user removed
-        // it): skip that article's mirror and row deletion and keep going, so
-        // one missing source never aborts the rest of the purge.
-        if (s == null) continue;
-        await _archive.deleteArticleMirror(source: s, article: a);
-        deletable.add(a);
-      }
-      final count = await _db.discardArticles(deletable);
-      final orphans = <String>{};
-      for (final rel in refs) {
-        if (!await _db.anyArticleReferences(rel)) orphans.add(rel);
-      }
-      if (orphans.isNotEmpty) await _archive.deleteImages(orphans);
-      await AppLogService.instance.info('River let go of $count article(s)');
-      return count;
+      await AppLogService.instance
+          .info('River let go of ${deleted.length} article(s)');
+      return deleted.length;
     } catch (e) {
       await AppLogService.instance.warn('Discard pass failed: $e');
       return 0;

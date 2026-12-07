@@ -484,12 +484,32 @@ class AppDatabase {
   }
 
   /// Permanently removes these articles for this source, even if a later sync
-  /// still returns their identifiers. Tombstones and row deletion are atomic.
-  Future<int> discardArticles(List<Article> articles) async {
+  /// still returns their identifiers. Tombstones and row deletion are atomic,
+  /// and each row is re-checked against the purge predicate inside the
+  /// transaction: between selection and here the reader may have opened, read,
+  /// saved, favorited or highlighted it, and such a row is never deleted (and
+  /// gets no tombstone). [openArticleId] is the article currently open in the
+  /// reader, if any. Returns the articles actually deleted.
+  Future<List<Article>> discardArticles(
+    List<Article> articles, {
+    int? openArticleId,
+  }) async {
     final db = await database;
     return db.transaction((txn) async {
-      var deleted = 0;
+      final deleted = <Article>[];
       for (final article in articles) {
+        final id = article.id;
+        if (id == null) continue;
+        final removed = await txn.delete(
+          'articles',
+          where: 'source_id = ? AND guid = ? '
+              'AND read = 0 AND read_later = 0 AND favorite = 0 '
+              'AND read_at IS NULL AND COALESCE(scroll_position, 0) = 0 '
+              'AND id != ? '
+              'AND NOT EXISTS (SELECT 1 FROM highlights WHERE article_id = ?)',
+          whereArgs: [article.sourceId, article.guid, openArticleId ?? -1, id],
+        );
+        if (removed == 0) continue;
         await txn.insert(
           'discarded_articles',
           {
@@ -499,11 +519,7 @@ class AppDatabase {
           },
           conflictAlgorithm: ConflictAlgorithm.ignore,
         );
-        deleted += await txn.delete(
-          'articles',
-          where: 'source_id = ? AND guid = ?',
-          whereArgs: [article.sourceId, article.guid],
-        );
+        deleted.add(article);
       }
       return deleted;
     });
@@ -755,7 +771,7 @@ class AppDatabase {
         'read_at': read ? DateTime.now().millisecondsSinceEpoch : null,
         'scroll_position': 0.0,
         'scrolled_at': null,
-        // Marked unread: new again, bold in the feed.
+        // Marked unread: new again, so forget when it was seen.
         if (!read) 'seen_at': null,
       },
       where: 'id = ?',
@@ -771,10 +787,10 @@ class AppDatabase {
     }
   }
 
-  /// Records when the articles were seen (or clears it, to undo): they
-  /// stop counting as new in the feed but stay unread, so the Read tab only
-  /// ever lists what was actually read. Already-seen articles keep their
-  /// first seen time.
+  /// Records when the articles were seen (or clears it, to undo). Seen time
+  /// is quiet data: it changes nothing in the feed (no bold-new, no count),
+  /// and articles stay unread, so the Read tab only ever lists what was
+  /// actually read. Already-seen articles keep their first seen time.
   Future<void> markArticlesSeen(List<int> ids, {bool seen = true}) async {
     if (ids.isEmpty) return;
     final db = await database;

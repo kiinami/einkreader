@@ -73,6 +73,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// visit. Once every one is shown, the waterline gives way to the closure.
   final Set<int> _shownThisSession = {};
 
+  /// The new ids of the currently filtered feed, cached from the last build
+  /// so [_onArticleShown] does not have to recompute them from the whole
+  /// river (a filter only shows, and closes, its own new articles).
+  Set<int> _visibleNewIds = {};
+
   /// ★ filter on the Read tab (Favorites folded in as a chip).
   bool _readFavoritesOnly = false;
 
@@ -207,7 +212,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {
       _riverAnchorAt = visit.anchorAt;
-      if (visit.newSession) _shownThisSession.clear();
+      if (visit.newSession) {
+        _shownThisSession.clear();
+        // A new session may start at another time of day: re-pick the phrase
+        // instead of keeping the one from when the app was launched.
+        _closureMessage = _timeOfDayClosure();
+      }
     });
     await _load();
   }
@@ -948,12 +958,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       } else if (selectedAuthor != null &&
           authorRow.any((a) => a.name == selectedAuthor)) {
         river = river.where((a) => a.author == selectedAuthor).toList();
+      } else if (selectedAuthor != null) {
+        // The selected author left the river: forget the filter instead of
+        // applying it invisibly (the chip row no longer shows it).
+        _feedAuthor = null;
       }
     }
 
     // The waterline (or, once every new article has been shown this visit,
-    // the closure) is driven by the whole river, not the filtered slice.
-    final newIds = River.newIds(_river, _riverAnchorAt);
+    // the closure) is driven by the current filter's slice: a filter with no
+    // new articles closes at its top even while another filter has arrivals.
+    final newIds = River.newIds(river, _riverAnchorAt);
+    _visibleNewIds = newIds;
     final showClosure = _riverAnchorAt != null &&
         (newIds.isEmpty || newIds.every(_shownThisSession.contains));
 
@@ -1039,9 +1055,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final alreadyShown = _shownThisSession.contains(id);
     _shownThisSession.add(id);
     if (alreadyShown) return;
-    final newIds = River.newIds(_river, _riverAnchorAt);
-    // Only the last *new* row flips to the closure: an older row coming on
-    // screen after the last new one must not schedule another rebuild.
+    final newIds = _visibleNewIds;
+    // Only the last *new* row of the current filter flips to the closure: an
+    // older row coming on screen after it must not schedule another rebuild.
     if (!newIds.contains(id) || !newIds.every(_shownThisSession.contains)) {
       return;
     }

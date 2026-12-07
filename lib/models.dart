@@ -145,8 +145,23 @@ class LifespanPreset {
   static String labelFor(int secs) =>
       presets.firstWhere((preset) => preset.seconds == secs).label;
 
-  static String shortLabelFor(int secs) =>
-      presets.firstWhere((preset) => preset.seconds == secs).shortLabel;
+  static String shortLabelFor(int secs) => presets
+      .firstWhere(
+        (preset) => preset.seconds == secs,
+        // Values can come from the database (e.g. an older or hand-edited
+        // lifespan), not only from this list: shorten them instead of throwing.
+        orElse: () => LifespanPreset(
+            _customShortLabel(secs), _customShortLabel(secs), secs),
+      )
+      .shortLabel;
+
+  static String _customShortLabel(int secs) {
+    if (secs == 0) return 'forever';
+    if (secs % 86400 == 0) return '${secs ~/ 86400}d';
+    if (secs % 3600 == 0) return '${secs ~/ 3600}h';
+    if (secs % 60 == 0) return '${secs ~/ 60}m';
+    return '${secs}s';
+  }
 }
 
 class Article {

@@ -32,5 +32,8 @@ void main() {
     ]);
     expect(LifespanPreset.shortLabelFor(259200), '3d');
     expect(LifespanPreset.shortLabelFor(0), 'forever');
+    // Values read back from the database need not be one of the presets.
+    expect(LifespanPreset.shortLabelFor(21600), '6h');
+    expect(LifespanPreset.shortLabelFor(90), '90s');
   });
 }

@@ -261,6 +261,44 @@ void main() {
     expect(find.text(closurePhrase()), findsOneWidget);
   });
 
+  testWidgets('the closure follows the current filter, not the whole river',
+      (tester) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await tester.runAsync(() async {
+      final alpha = await addSource('Alpha');
+      // More new rows than fit on screen, so they cannot all be shown.
+      for (var i = 0; i < 20; i++) {
+        await addArticle(alpha, 'New $i', at: now - 10 * minute + i * 1000);
+      }
+      final beta = await addSource('Beta');
+      await addArticle(beta, 'Ancient but live', at: now - 2 * hour);
+    });
+    SharedPreferences.setMockInitialValues({RiverSession.pauseKey: now - hour});
+
+    await tester.pumpWidget(MaterialApp(
+        theme: buildEinkTheme(),
+        home: const HomeScreen(key: ValueKey('filtered-closure'))));
+    await settle(tester);
+
+    // All: not every new article has been shown yet, so no closure.
+    expect(find.text(closurePhrase()), findsNothing);
+
+    // Beta has nothing new: its closure sits at the top of its feed, even
+    // though Alpha still has unshown arrivals.
+    await tester.tap(find.text('Beta').first);
+    await settle(tester);
+    expect(find.text(closurePhrase()), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text(closurePhrase())).dy,
+      lessThan(tester.getTopLeft(find.text('Ancient but live')).dy),
+    );
+
+    // Alpha still has unshown new articles: no closure, the waterline rules.
+    await tester.tap(find.text('Alpha').first);
+    await settle(tester);
+    expect(find.text(closurePhrase()), findsNothing);
+  });
+
   testWidgets('a half-read article past its lifespan stays in the river',
       (tester) async {
     final now = DateTime.now().millisecondsSinceEpoch;

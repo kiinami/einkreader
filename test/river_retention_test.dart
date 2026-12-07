@@ -55,7 +55,7 @@ void main() {
     );
     final old = (await db.getArticles()).single;
 
-    expect(await db.discardArticles([old]), 1);
+    expect((await db.discardArticles([old])).map((a) => a.id), [old.id]);
     expect(await db.getArticles(), isEmpty);
     expect(await db.articleExists(sourceId: source.id!, guid: 'g1'), isTrue);
     expect(
@@ -100,7 +100,7 @@ void main() {
     );
     final old = (await db.getArticles()).single;
 
-    expect(await db.discardArticles([old]), 1);
+    expect((await db.discardArticles([old])).map((a) => a.id), [old.id]);
     expect(
       await db.insertArticleIfNew(
         Article(
@@ -360,6 +360,72 @@ void main() {
         await db.isArticleDiscarded(sourceId: source.id!, guid: 'plain'),
         isTrue,
       );
+    });
+
+    test('a row touched after selection survives the discard', () async {
+      final source = await sourceAt('Alpha', lifespanSecs: 3600);
+      await add(source, 'plain');
+      final opened = await add(source, 'opened');
+      final read = await add(source, 'read');
+      final saved = await add(source, 'saved');
+      final favorite = await add(source, 'favorite');
+      final highlighted = await add(source, 'highlighted');
+      final halfRead = await add(source, 'half');
+      // The purge selects its batch first...
+      final batch = await db.expiredArticles(nowMs: now.millisecondsSinceEpoch);
+      expect(batch.map((a) => a.guid).toSet(), {
+        'plain',
+        'opened',
+        'read',
+        'saved',
+        'favorite',
+        'highlighted',
+        'half',
+      });
+
+      // ...then the reader acts on them before the delete transaction runs.
+      await db.markArticleRead(read.id!);
+      await db.setReadLater(saved.id!, true);
+      await db.setFavorite(favorite.id!, true);
+      await db.insertHighlight(Highlight(
+          articleId: highlighted.id!, text: 'kept', createdAt: 1));
+      await db.saveScrollPosition(halfRead.id!, 10);
+
+      final deleted =
+          await db.discardArticles(batch, openArticleId: opened.id);
+      expect(deleted.map((a) => a.guid), ['plain']);
+      expect(
+        (await db.getArticles()).map((a) => a.guid).toSet(),
+        {'opened', 'read', 'saved', 'favorite', 'highlighted', 'half'},
+      );
+      // Only a row that was actually deleted gets a tombstone.
+      expect(
+        await db.isArticleDiscarded(sourceId: source.id!, guid: 'plain'),
+        isTrue,
+      );
+      expect(
+        await db.isArticleDiscarded(sourceId: source.id!, guid: 'opened'),
+        isFalse,
+      );
+    });
+
+    test('a discarded article leaves the search index', () async {
+      final source = await sourceAt('Alpha', lifespanSecs: 3600);
+      await add(source, 'ftsneedle', content: 'the ftsneedle body');
+      await db.buildSearchIndex();
+      final sqlite = await db.database;
+      Future<int> indexed() async => (await sqlite.rawQuery(
+              'SELECT rowid FROM articles_fts WHERE articles_fts MATCH ?',
+              ['ftsneedle*']))
+          .length;
+
+      expect(await indexed(), 1);
+      expect((await db.search('ftsneedle')).articles, hasLength(1));
+
+      expect(await sync.discardExpiredArticles(now: now), 1);
+
+      expect(await indexed(), 0);
+      expect((await db.search('ftsneedle')).articles, isEmpty);
     });
 
     test('per-source lifespan and forever are honoured', () async {
