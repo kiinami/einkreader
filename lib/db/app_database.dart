@@ -509,6 +509,52 @@ class AppDatabase {
     });
   }
 
+  /// The purge-eligible articles: unread and untouched (no saved/read/
+  /// favorite flag, no read time, no saved scroll position, no highlight, and
+  /// not [openArticleId]) from a source with a finite lifespan, past that
+  /// lifespan. Joined to `sources` for the lifespan; every selected column is
+  /// prefixed `a.` (id and created_at exist on both tables).
+  Future<List<Article>> expiredArticles({
+    required int nowMs,
+    int? openArticleId,
+  }) async {
+    final db = await database;
+    final sql = StringBuffer()
+      ..write(
+          'SELECT ${_listColumns.map((c) => 'a.$c').join(', ')}, '
+          'a.content_markdown '
+          'FROM articles a JOIN sources s ON s.id = a.source_id '
+          'WHERE s.profile_id = ? '
+          'AND s.lifespan_secs > 0 '
+          'AND a.read = 0 AND a.read_later = 0 AND a.favorite = 0 '
+          'AND a.read_at IS NULL '
+          'AND COALESCE(a.scroll_position, 0) = 0 '
+          'AND MIN(COALESCE(a.published_at, a.created_at), a.created_at) '
+          '< ? - s.lifespan_secs * 1000 '
+          'AND NOT EXISTS (SELECT 1 FROM highlights h WHERE h.article_id = a.id)');
+    final args = <Object?>[activeProfile, nowMs];
+    if (openArticleId != null) {
+      sql.write(' AND a.id != ?');
+      args.add(openArticleId);
+    }
+    sql.write(' ORDER BY a.id');
+    final rows = await db.rawQuery(sql.toString(), args);
+    return rows.map(Article.fromMap).toList();
+  }
+
+  /// Whether any remaining article still references [needle] in its content
+  /// (a stored image's archive-relative path), so purge only removes images no
+  /// other article uses.
+  Future<bool> anyArticleReferences(String needle) async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      "SELECT 1 FROM articles "
+      "WHERE instr(COALESCE(content_markdown, ''), ?) > 0 LIMIT 1",
+      [needle],
+    );
+    return rows.isNotEmpty;
+  }
+
   /// True when an article with this (source, guid) or the same canonical URL
   /// is already stored — the same duplicate rules as [insertArticleIfNew] — so
   /// sync can skip content conversion and image downloads for known items.

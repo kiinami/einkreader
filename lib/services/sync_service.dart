@@ -485,6 +485,9 @@ class SyncService {
   /// The article open in the reader, whose images a cleanup leaves alone.
   int? openArticleId;
 
+  /// Guards [discardExpiredArticles] against re-entrancy: one pass at a time.
+  bool _discarding = false;
+
   static const _kImagesReleasedAt = 'images_released_at';
 
   /// Once a day, deletes the images stored for articles that don't keep
@@ -526,6 +529,44 @@ class SyncService {
       '(${(freed.bytes / 1024 / 1024).toStringAsFixed(1)} MB) from '
       '$changed articles not kept for reading',
     );
+  }
+
+  /// Lets go of articles past their source's lifespan: unread and untouched
+  /// ones are deleted (tombstoned so a later sync can't resurrect them),
+  /// along with their archive mirror and any stored images nothing else
+  /// references. Silent: a failure is logged and the next run retries.
+  /// Returns how many articles were discarded.
+  Future<int> discardExpiredArticles({DateTime? now}) async {
+    if (_discarding) return 0;
+    _discarding = true;
+    try {
+      final at = now ?? DateTime.now();
+      final batch = await _db.expiredArticles(
+          nowMs: at.millisecondsSinceEpoch, openArticleId: openArticleId);
+      if (batch.isEmpty) return 0;
+      final refs = <String>{};
+      for (final a in batch) {
+        refs.addAll(ArchiveStore.localImages(a.contentMarkdown ?? ''));
+      }
+      final sources = <int, Source>{};
+      for (final a in batch) {
+        final s = sources[a.sourceId] ??= (await _db.getSource(a.sourceId))!;
+        await _archive.deleteArticleMirror(source: s, article: a);
+      }
+      final count = await _db.discardArticles(batch);
+      final orphans = <String>{};
+      for (final rel in refs) {
+        if (!await _db.anyArticleReferences(rel)) orphans.add(rel);
+      }
+      if (orphans.isNotEmpty) await _archive.deleteImages(orphans);
+      await AppLogService.instance.info('River let go of $count article(s)');
+      return count;
+    } catch (e) {
+      await AppLogService.instance.warn('Discard pass failed: $e');
+      return 0;
+    } finally {
+      _discarding = false;
+    }
   }
 
   /// Relative archive folder for an article filed under its source + date.

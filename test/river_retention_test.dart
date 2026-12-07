@@ -3,7 +3,11 @@ import 'dart:io';
 import 'package:einkreader/db/app_database.dart';
 import 'package:einkreader/models.dart';
 import 'package:einkreader/services/archive_store.dart';
+import 'package:einkreader/services/sync_service.dart';
+import 'package:einkreader/services/twitter_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -268,6 +272,152 @@ void main() {
         await ArchiveStore.instance.deleteArticleMirror(
           source: source,
           article: article,
+        ),
+        isFalse,
+      );
+    });
+  });
+
+  group('retention', () {
+    late Directory tempDir;
+    late SyncService sync;
+    final now = DateTime(2026, 12, 7, 12);
+
+    setUp(() {
+      tempDir = Directory.systemTemp.createTempSync('river_retention');
+      ArchiveStore.instance.debugConfigure(basePath: tempDir.path);
+      sync = SyncService.forTest(
+        http: MockClient((_) async => http.Response('no', 404)),
+        twitter: TwitterService(
+          client: MockClient((_) async => http.Response('no', 404)),
+          accessToken: () async => 'tok',
+        ),
+      );
+    });
+
+    tearDown(() {
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
+
+    Future<Source> sourceAt(String title, {int lifespanSecs = 259200}) =>
+        db.insertSource(Source(
+          type: SourceType.rss,
+          title: title,
+          url: 'https://${title.toLowerCase()}.example/feed',
+          createdAt: 0,
+          lifespanSecs: lifespanSecs,
+        ));
+
+    Future<Article> add(Source source, String guid,
+        {int read = 0,
+        int readLater = 0,
+        int favorite = 0,
+        String? content}) async {
+      await db.insertArticleIfNew(Article(
+        sourceId: source.id!,
+        guid: guid,
+        title: 'Article $guid',
+        url: 'https://${source.title.toLowerCase()}.example/$guid',
+        createdAt:
+            now.subtract(const Duration(hours: 2)).millisecondsSinceEpoch,
+        contentMarkdown: content ??
+            '![x](eink-img://2026/${source.title.toLowerCase()}/images/$guid.jpg'
+            '#https://cdn/x)',
+        fetched: 1,
+        read: read,
+        readLater: readLater,
+        favorite: favorite,
+      ));
+      return (await db.getArticles()).firstWhere((a) => a.guid == guid);
+    }
+
+    test('purges only unread, untouched articles past the lifespan', () async {
+      final source = await sourceAt('Alpha', lifespanSecs: 3600);
+      // All created 2 hours ago, content referencing the same mirror/images.
+      final plain = await add(source, 'plain');
+      await db.markArticlesSeen([plain.id!]); // seen is not read: still gone
+      await add(source, 'read', read: 1);
+      await add(source, 'saved', readLater: 1);
+      await add(source, 'favorite', favorite: 1);
+      final highlighted = await add(source, 'highlighted');
+      await db.insertHighlight(Highlight(
+          articleId: highlighted.id!, text: 'kept', createdAt: 1));
+      final half = await add(source, 'half');
+      await db.saveScrollPosition(half.id!, 100);
+
+      expect(await sync.discardExpiredArticles(now: now), 1);
+      final guids = (await db.getArticles()).map((a) => a.guid).toSet();
+      expect(guids, {'read', 'saved', 'favorite', 'highlighted', 'half'});
+      expect(
+        await db.isArticleDiscarded(sourceId: source.id!, guid: 'plain'),
+        isTrue,
+      );
+    });
+
+    test('per-source lifespan and forever are honoured', () async {
+      final alpha = await sourceAt('Alpha', lifespanSecs: 3600);
+      final beta = await sourceAt('Beta', lifespanSecs: 604800);
+      final gamma = await sourceAt('Gamma', lifespanSecs: 0);
+      await add(alpha, 'a');
+      await add(beta, 'b');
+      await add(gamma, 'g');
+
+      expect(await sync.discardExpiredArticles(now: now), 1);
+      expect((await db.getArticles()).map((a) => a.guid).toSet(), {'b', 'g'});
+    });
+
+    test('an image shared with a kept article is not deleted', () async {
+      final source = await sourceAt('Alpha', lifespanSecs: 3600);
+      await add(source, 'plain',
+          content: '![shared](eink-img://2026/alpha/images/shared.jpg'
+              '#https://cdn/shared)\n\n'
+              '![own](eink-img://2026/alpha/images/own.jpg#https://cdn/own)');
+      await add(source, 'read',
+          read: 1,
+          content: '![shared](eink-img://2026/alpha/images/shared.jpg'
+              '#https://cdn/shared)');
+      final sharedFile = File(p.join(
+          tempDir.path, '2026', 'alpha', 'images', 'shared.jpg'));
+      final ownFile = File(
+          p.join(tempDir.path, '2026', 'alpha', 'images', 'own.jpg'));
+      await sharedFile.parent.create(recursive: true);
+      await sharedFile.writeAsString('shared');
+      await ownFile.writeAsString('own');
+
+      expect(await sync.discardExpiredArticles(now: now), 1);
+      expect(sharedFile.existsSync(), isTrue);
+      expect(ownFile.existsSync(), isFalse);
+    });
+
+    test('the open article is never discarded', () async {
+      final source = await sourceAt('Alpha', lifespanSecs: 3600);
+      final open = await add(source, 'open');
+      sync.openArticleId = open.id;
+      expect(await sync.discardExpiredArticles(now: now), 0);
+      expect((await db.getArticles()).map((a) => a.guid), contains('open'));
+    });
+
+    test('deletes the mirror and tombstones the discarded article', () async {
+      final source = await sourceAt('Alpha', lifespanSecs: 3600);
+      final plain = await add(source, 'plain');
+      final file = File(p.join(
+        tempDir.path,
+        ArchiveStore.sourceDir(ArchiveStore.articleDate(plain), source.title),
+        '${ArchiveStore.dayStamp(ArchiveStore.articleDate(plain))}-'
+        '${ArchiveStore.slug(plain.title)}.md',
+      ));
+      await file.create(recursive: true);
+      await file.writeAsString(
+        '---\ntitle: "Article plain"\nsource: "Alpha"\n'
+        'url: "https://alpha.example/plain"\n---\n\nbody',
+      );
+
+      expect(await sync.discardExpiredArticles(now: now), 1);
+      expect(file.existsSync(), isFalse);
+      expect(
+        await ArchiveStore.instance.deleteArticleMirror(
+          source: source,
+          article: plain,
         ),
         isFalse,
       );
