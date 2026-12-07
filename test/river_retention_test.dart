@@ -397,6 +397,17 @@ void main() {
       expect(ownFile.existsSync(), isFalse);
     });
 
+    test('a full sync discards expired articles', () async {
+      // Seed one expired unread article with fetched: 1 and a source whose
+      // lifespan is 1h; no feed refresh can happen (the MockClient 404s).
+      final source = await sourceAt('Alpha', lifespanSecs: 3600);
+      await add(source, 'expired');
+
+      await sync.syncAll();
+
+      expect(await db.getArticles(), isEmpty);
+    });
+
     test('the open article is never discarded', () async {
       final source = await sourceAt('Alpha', lifespanSecs: 3600);
       final open = await add(source, 'open');

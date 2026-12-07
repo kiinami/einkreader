@@ -77,7 +77,10 @@ void main() {
           type: type,
           title: title,
           url: 'https://$title.example/feed'.toLowerCase(),
-          createdAt: DateTime(2026, 10, 1).millisecondsSinceEpoch));
+          createdAt: DateTime(2026, 10, 1).millisecondsSinceEpoch,
+          // Retention is not under test here; keep seeded articles forever so
+          // a sync's discard pass doesn't age them out of the fixture.
+          lifespanSecs: 0));
 
   Future<Article> article(Source source, String guid, String content) async {
     await db.insertArticleIfNew(Article(

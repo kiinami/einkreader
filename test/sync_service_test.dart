@@ -67,6 +67,8 @@ void main() {
       title: 'Bookmarks',
       url: 'ada',
       createdAt: DateTime(2026, 6, 1).millisecondsSinceEpoch,
+      // Retention is not under test here; keep the seeded tweets forever.
+      lifespanSecs: 0,
     ));
 
     final twitterClient = MockClient((request) async {
@@ -119,6 +121,8 @@ void main() {
       title: 'Bookmarks',
       url: 'ada',
       createdAt: DateTime(2026, 6, 1).millisecondsSinceEpoch,
+      // Retention is not under test here; keep the seeded tweet forever.
+      lifespanSecs: 0,
     ));
 
     final twitterClient = MockClient((request) async {
@@ -223,6 +227,8 @@ void main() {
       title: 'Daring Fireball',
       url: 'https://daringfireball.net/feeds/main',
       createdAt: DateTime(2026, 10, 1).millisecondsSinceEpoch,
+      // Retention is not under test here; keep the seeded post forever.
+      lifespanSecs: 0,
     ));
     // Stored by an older version: no page of its own yet.
     await db.insertArticleIfNew(Article(
@@ -403,6 +409,8 @@ void main() {
       title: 'Bookmarks',
       url: 'ada',
       createdAt: DateTime(2026, 8, 1).millisecondsSinceEpoch,
+      // Retention is not under test here; keep the seeded note forever.
+      lifespanSecs: 0,
     ));
 
     const noteText = 'BIG NEW piece by me.\n'
@@ -549,6 +557,8 @@ void main() {
       title: 'Bookmarks',
       url: 'ada',
       createdAt: DateTime(2026, 8, 1).millisecondsSinceEpoch,
+      // Retention is not under test here; keep the seeded note forever.
+      lifespanSecs: 0,
     ));
 
     final essay = '${'A long essay paragraph with plenty of substance. ' * 15}'

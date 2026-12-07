@@ -213,6 +213,11 @@ class SyncService {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt('last_sync', DateTime.now().millisecondsSinceEpoch);
       try {
+        await discardExpiredArticles();
+      } catch (e) {
+        await AppLogService.instance.warn('Discard pass failed: $e');
+      }
+      try {
         await releaseUnusedImages();
       } catch (e) {
         await AppLogService.instance.warn('Image cleanup failed: $e');

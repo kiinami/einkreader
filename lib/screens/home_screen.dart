@@ -145,7 +145,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     OutboxService.instance.refreshCount();
     // Refresh everything on launch so content is ready for offline reading.
     if (SyncService.instance.autoSyncOnLaunch) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _sync(silent: true));
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        final purged = await SyncService.instance.discardExpiredArticles();
+        if (purged > 0 && mounted) _load();
+        _sync(silent: true);
+      });
     } else {
       // No auto-sync: still pick up highlights edited into highlights.md by
       // other apps (a no-op when the file hasn't changed).
