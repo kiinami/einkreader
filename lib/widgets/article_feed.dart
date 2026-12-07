@@ -68,12 +68,21 @@ class ArticleFeed extends StatelessWidget {
   Widget build(BuildContext context) {
     final closure = closureMessage;
     if (articles.isEmpty) {
+      if (closure == null) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Text(emptyMessage,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 16)),
+          ),
+        );
+      }
+      // The ambient closure doubles as the empty state, centred.
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(32),
-          child: Text(closure ?? emptyMessage,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 16)),
+          child: _RiverClosure(message: closure),
         ),
       );
     }
@@ -179,7 +188,8 @@ class _Waterline extends StatelessWidget {
 }
 
 /// The ambient closure: a thin rule, a small-caps phrase, a thin rule. It
-/// replaces the waterline once every new article has been shown.
+/// replaces the waterline once every new article has been shown (and stands
+/// in for the empty state when there is nothing in the river).
 class _RiverClosure extends StatelessWidget {
   final String message;
   const _RiverClosure({required this.message});
@@ -189,6 +199,7 @@ class _RiverClosure extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Divider(height: 1),
@@ -200,6 +211,7 @@ class _RiverClosure extends StatelessWidget {
               fontSize: 13,
               fontWeight: FontWeight.w600,
               letterSpacing: 1.1,
+              fontFeatures: [FontFeature.enable('smcp')],
             ),
           ),
           const SizedBox(height: 12),
@@ -312,8 +324,8 @@ class _ArticleTile extends StatelessWidget {
       if (_downloadStatus != null) _downloadStatus!,
     ].join(' · ');
 
-    // Three states: new is bold, seen is plain, read is plain with a
-    // check mark ahead of its meta line.
+    // Two visual states: unread is plain, read is plain with a check mark
+    // ahead of its meta line.
     final read = showReadMark && article.read != 0;
     final tile = ListTile(
       contentPadding: const EdgeInsets.only(left: 16, right: 4, top: 6,
@@ -382,7 +394,7 @@ class MarkReadSwipe extends StatelessWidget {
   final Article article;
 
   /// Called after the article is marked read so the host list can refresh in
-  /// place (the row restyles from bold to regular).
+  /// place (the row restyles from unread to read).
   final VoidCallback onChanged;
   final Widget child;
 

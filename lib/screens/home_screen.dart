@@ -96,9 +96,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Several refresh concurrently, so this is a set rather than a single id.
   final Set<int> _syncingSourceIds = {};
 
-  /// New articles whose row came on screen in the feed during this visit.
-  /// They stay bold until the reader leaves the app, then are recorded as
-  /// seen: the next visit only flags what arrived since.
+  /// Articles whose row came on screen in the feed during this visit. They
+  /// are recorded as seen when the reader leaves the app, so a later look at
+  /// the Read tab or search can tell new arrivals from ones already surfaced.
   final Set<int> _shownIds = {};
   bool _developerMode = false;
   StreamSubscription<SyncProgress>? _progressSub;
@@ -1035,9 +1035,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _shownThisSession.add(id);
     if (alreadyShown) return;
     final newIds = River.newIds(_river, _riverAnchorAt);
-    if (newIds.isEmpty || !newIds.every(_shownThisSession.contains)) return;
-    // The closure condition just became true: schedule one rebuild once the
-    // current build (which triggered this callback) is done.
+    // Only the last *new* row flips to the closure: an older row coming on
+    // screen after the last new one must not schedule another rebuild.
+    if (!newIds.contains(id) || !newIds.every(_shownThisSession.contains)) {
+      return;
+    }
+    // The closure condition just became true: schedule exactly one rebuild
+    // once the current build (which triggered this callback) is done.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) setState(() {});
     });

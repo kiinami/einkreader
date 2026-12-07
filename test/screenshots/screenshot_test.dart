@@ -17,6 +17,7 @@ import 'package:einkreader/screens/sources_screen.dart';
 import 'package:einkreader/services/archive_store.dart';
 import 'package:einkreader/services/sync_service.dart';
 import 'package:einkreader/theme.dart';
+import 'package:einkreader/widgets/notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -105,6 +106,22 @@ void main() {
     testWidgets('reader phone', (tester) async {
       await _capture(tester, ArticleScreen(articleId: _featuredArticleId),
           'reader_phone', _phone);
+    });
+
+    // A generic notice: still up after 4 seconds, gone by itself after 5,
+    // like every notice.
+    testWidgets('notice goes away tablet', (tester) async {
+      await _capture(tester, const HomeScreen(), 'notice_2_after_5s', _tablet,
+          setup: (t) async {
+        showNotice(t.element(find.byType(HomeScreen)), 'Saved to To Read');
+        await t.pumpAndSettle();
+        await t.pump(const Duration(seconds: 4));
+        await t.pumpAndSettle();
+        await expectLater(find.byType(MaterialApp),
+            matchesGoldenFile('goldens/notice_1_after_4s.png'));
+        await t.pump(const Duration(seconds: 1));
+        await t.pumpAndSettle();
+      });
     });
   }, skip: _enabled ? false : 'Run with --dart-define=screenshots=true');
 }
