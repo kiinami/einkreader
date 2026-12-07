@@ -38,7 +38,8 @@ enum SettingsSection {
   plugins('Plugins', 'Twitter bookmarks & sharing', Icons.extension_outlined),
   relays('Nostr relays', 'Where your Nostr sources are read', Icons.dns_outlined),
   storage('Storage', 'Where your library lives', Icons.folder_open),
-  backup('Backup', 'Save and restore everything', Icons.backup_outlined),
+  backup('Import & Export', 'Back up, restore and move subscriptions',
+      Icons.import_export),
   developer('Developer', 'Debug tools and updates', Icons.code),
   advanced('Advanced', 'Relays, storage, developer', Icons.tune),
   about('About', 'Who makes the app and the version',
@@ -278,13 +279,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     // cannot run underneath a pending import.
     setState(() => _importingOpml = true);
     try {
-      final picked = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['opml', 'xml'],
-      );
+      // Android's MimeTypeMap has no entry for .opml, so a custom filter
+      // greys those files out (they look like "BIN"). Show everything and
+      // check the extension here instead.
+      final picked = await FilePicker.platform.pickFiles(type: FileType.any);
       if (!mounted) return;
       final path = picked?.files.single.path;
       if (path == null) return;
+      final lowerPath = path.toLowerCase();
+      if (!lowerPath.endsWith('.opml') && !lowerPath.endsWith('.xml')) {
+        _toast('Choose an .opml or .xml file.');
+        return;
+      }
       final xml = await File(path).readAsString();
       final result = await _opmlService.importXml(xml);
       if (!mounted) return;
