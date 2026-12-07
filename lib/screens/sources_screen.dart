@@ -189,12 +189,16 @@ class _SourcesScreenState extends State<SourcesScreen> {
 
   Widget _sourceTile(Source source, {required bool indented}) {
     final stats = _stats[source.id] ?? const SourceStats();
+    final lifespan = source.lifespanSecs == 0
+        ? 'kept forever'
+        : 'keeps ${LifespanPreset.shortLabelFor(source.lifespanSecs)}';
     final statsLine = [
       '${stats.downloaded} article${stats.downloaded == 1 ? '' : 's'}',
       _formatBytes(stats.contentBytes),
       '${stats.read} read',
       if (stats.highlights > 0)
         '${stats.highlights} highlight${stats.highlights == 1 ? '' : 's'}',
+      lifespan,
     ].join(' · ');
 
     final tile = ListTile(
@@ -270,9 +274,20 @@ class _SourcesScreenState extends State<SourcesScreen> {
       shape: const RoundedRectangleBorder(side: BorderSide(width: 1.5)),
       onSelected: (choice) async {
         if (choice == 'rename') return _renameSource(source);
-        await _db.setSourceFolder(
-            source.id!, choice == 'top' ? null : int.parse(choice));
-        _load();
+        if (choice == 'top' || choice.startsWith('folder:')) {
+          await _db.setSourceFolder(
+              source.id!,
+              choice == 'top'
+                  ? null
+                  : int.parse(choice.substring('folder:'.length)));
+          _load();
+          return;
+        }
+        if (choice.startsWith('lifespan:')) {
+          await _db.updateSourceLifespan(
+              source.id!, int.parse(choice.substring('lifespan:'.length)));
+          _load();
+        }
       },
       itemBuilder: (context) => [
         const PopupMenuItem(
@@ -284,7 +299,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
         for (final folder in _folders)
           if (folder.id != source.folderId)
             PopupMenuItem(
-              value: '${folder.id}',
+              value: 'folder:${folder.id}',
               child: Text('Move to "${folder.title}"',
                   overflow: TextOverflow.ellipsis),
             ),
@@ -292,6 +307,14 @@ class _SourcesScreenState extends State<SourcesScreen> {
           const PopupMenuItem(
             value: 'top',
             child: Text('Move to top level'),
+          ),
+        const PopupMenuDivider(),
+        for (final preset in LifespanPreset.presets)
+          PopupMenuItem(
+            value: 'lifespan:${preset.seconds}',
+            child: Text(preset.seconds == source.lifespanSecs
+                ? '${preset.label} ✓'
+                : preset.label),
           ),
       ],
     );

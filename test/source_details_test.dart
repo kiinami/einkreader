@@ -116,7 +116,7 @@ void main() {
     await settle(tester);
 
     expect(find.text('All the local news that fits'), findsOneWidget);
-    expect(find.text('1 article · 2 KB · 1 read · 1 highlight'),
+    expect(find.text('1 article · 2 KB · 1 read · 1 highlight · keeps 3d'),
         findsOneWidget);
 
     // The options menu lists the folder directly.
@@ -178,5 +178,54 @@ void main() {
 
     expect(find.text('1 source'), findsOneWidget);
     expect(find.textContaining('unread'), findsNothing);
+  });
+
+  testWidgets('the source menu sets a lifespan and shows it', (tester) async {
+    addTearDown(() async {
+      await tester.runAsync(() => db.updateSourceLifespan(local.id!, 259200));
+    });
+    await tester.pumpWidget(MaterialApp(
+      theme: buildEinkTheme(),
+      home: const SourcesScreen(),
+    ));
+    await settle(tester);
+
+    await tester.tap(find.descendant(
+        of: find.widgetWithText(ListTile, 'Local Paper'),
+        matching: find.byTooltip('Source options')));
+    await settle(tester);
+    await tester.tap(find.text('3 hours'));
+    await settle(tester);
+
+    final updated = (await tester.runAsync(() => db.getSources()))!
+        .firstWhere((s) => s.id == local.id);
+    expect(updated.lifespanSecs, 10800);
+    expect(find.textContaining('keeps 3h'), findsOneWidget);
+  });
+
+  testWidgets('the source menu sets a keep-forever lifespan and shows it',
+      (tester) async {
+    addTearDown(() async {
+      await tester.runAsync(() => db.updateSourceLifespan(local.id!, 259200));
+    });
+    await tester.pumpWidget(MaterialApp(
+      theme: buildEinkTheme(),
+      home: const SourcesScreen(),
+    ));
+    await settle(tester);
+
+    await tester.tap(find.descendant(
+        of: find.widgetWithText(ListTile, 'Local Paper'),
+        matching: find.byTooltip('Source options')));
+    await settle(tester);
+    await tester.ensureVisible(find.text('Keep forever'));
+    await settle(tester);
+    await tester.tap(find.text('Keep forever'));
+    await settle(tester);
+
+    final updated = (await tester.runAsync(() => db.getSources()))!
+        .firstWhere((s) => s.id == local.id);
+    expect(updated.lifespanSecs, 0);
+    expect(find.textContaining('kept forever'), findsOneWidget);
   });
 }
