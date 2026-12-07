@@ -345,6 +345,11 @@ class AppDatabase {
       where: 'article_id IN (SELECT id FROM articles WHERE source_id = ?)',
       whereArgs: [id],
     );
+    await db.delete(
+      'discarded_articles',
+      where: 'source_id = ?',
+      whereArgs: [id],
+    );
     await db.delete('articles', where: 'source_id = ?', whereArgs: [id]);
     await db.delete('sources', where: 'id = ?', whereArgs: [id]);
     final source = sourceRows.isEmpty ? null : Source.fromMap(sourceRows.first);
@@ -439,6 +444,10 @@ class AppDatabase {
   /// appears once. Returns true if a new row was inserted.
   Future<bool> insertArticleIfNew(Article article) async {
     final db = await database;
+    if (await isArticleDiscarded(
+        sourceId: article.sourceId, guid: article.guid)) {
+      return false;
+    }
     final urlKey = article.urlKey;
     if (urlKey != null) {
       final existing = await db.query(
@@ -458,6 +467,48 @@ class AppDatabase {
     return id != 0;
   }
 
+  /// Whether this source has explicitly discarded the article identifier.
+  Future<bool> isArticleDiscarded({
+    required int sourceId,
+    required String guid,
+  }) async {
+    final db = await database;
+    final rows = await db.query(
+      'discarded_articles',
+      columns: ['source_id'],
+      where: 'source_id = ? AND guid = ?',
+      whereArgs: [sourceId, guid],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
+  /// Permanently removes these articles for this source, even if a later sync
+  /// still returns their identifiers. Tombstones and row deletion are atomic.
+  Future<int> discardArticles(List<Article> articles) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      var deleted = 0;
+      for (final article in articles) {
+        await txn.insert(
+          'discarded_articles',
+          {
+            'source_id': article.sourceId,
+            'guid': article.guid,
+            'discarded_at': DateTime.now().millisecondsSinceEpoch,
+          },
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+        deleted += await txn.delete(
+          'articles',
+          where: 'source_id = ? AND guid = ?',
+          whereArgs: [article.sourceId, article.guid],
+        );
+      }
+      return deleted;
+    });
+  }
+
   /// True when an article with this (source, guid) or the same canonical URL
   /// is already stored — the same duplicate rules as [insertArticleIfNew] — so
   /// sync can skip content conversion and image downloads for known items.
@@ -467,6 +518,7 @@ class AppDatabase {
     String? url,
   }) async {
     final db = await database;
+    if (await isArticleDiscarded(sourceId: sourceId, guid: guid)) return true;
     final urlKey = Article.canonicalUrl(url);
     final rows = await db.query(
       'articles',
