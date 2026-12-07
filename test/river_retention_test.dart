@@ -312,6 +312,7 @@ void main() {
         {int read = 0,
         int readLater = 0,
         int favorite = 0,
+        int? readAt,
         String? content}) async {
       await db.insertArticleIfNew(Article(
         sourceId: source.id!,
@@ -327,6 +328,7 @@ void main() {
         read: read,
         readLater: readLater,
         favorite: favorite,
+        readAt: readAt,
       ));
       return (await db.getArticles()).firstWhere((a) => a.guid == guid);
     }
@@ -344,10 +346,16 @@ void main() {
           articleId: highlighted.id!, text: 'kept', createdAt: 1));
       final half = await add(source, 'half');
       await db.saveScrollPosition(half.id!, 100);
+      // read = 0 but read_at set (e.g. an undone read): still exempt.
+      await add(source, 'unreadWithReadAt',
+          readAt: now.millisecondsSinceEpoch);
 
       expect(await sync.discardExpiredArticles(now: now), 1);
       final guids = (await db.getArticles()).map((a) => a.guid).toSet();
-      expect(guids, {'read', 'saved', 'favorite', 'highlighted', 'half'});
+      expect(
+        guids,
+        {'read', 'saved', 'favorite', 'highlighted', 'half', 'unreadWithReadAt'},
+      );
       expect(
         await db.isArticleDiscarded(sourceId: source.id!, guid: 'plain'),
         isTrue,

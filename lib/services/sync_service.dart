@@ -548,12 +548,18 @@ class SyncService {
       for (final a in batch) {
         refs.addAll(ArchiveStore.localImages(a.contentMarkdown ?? ''));
       }
-      final sources = <int, Source>{};
+      final sources = <int, Source?>{};
+      final deletable = <Article>[];
       for (final a in batch) {
-        final s = sources[a.sourceId] ??= (await _db.getSource(a.sourceId))!;
+        final s = sources[a.sourceId] ??= await _db.getSource(a.sourceId);
+        // A source can vanish between selection and lookup (the user removed
+        // it): skip that article's mirror and row deletion and keep going, so
+        // one missing source never aborts the rest of the purge.
+        if (s == null) continue;
         await _archive.deleteArticleMirror(source: s, article: a);
+        deletable.add(a);
       }
-      final count = await _db.discardArticles(batch);
+      final count = await _db.discardArticles(deletable);
       final orphans = <String>{};
       for (final rel in refs) {
         if (!await _db.anyArticleReferences(rel)) orphans.add(rel);
