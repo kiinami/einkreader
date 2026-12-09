@@ -1221,47 +1221,21 @@ class _ArticleScreenState extends State<ArticleScreen> {
     if (mounted) _load();
   }
 
-  /// "← Page 2 / 5 →": arrows only where there is somewhere to go. Hidden
-  /// when the article fits on one page.
+  /// "3 / 12": a quiet page indicator. Pages turn by swipe, page keys and
+  /// keyboard; the strip has no arrows and no tap zones. Hidden when the
+  /// article fits on one page.
   Widget _pageBar() => ValueListenableBuilder<(int, int)>(
         valueListenable: _page,
         builder: (context, page, _) {
           final (current, count) = page;
           if (count <= 1) return const SizedBox.shrink();
           return SafeArea(
-            child: Container(
-              decoration: const BoxDecoration(
-                  border: Border(top: BorderSide(width: 1))),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              height: 52,
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 56,
-                    child: current > 1
-                        ? IconButton(
-                            tooltip: 'Previous page',
-                            icon: const Icon(Icons.arrow_back),
-                            onPressed: () => _turnPage(-1),
-                          )
-                        : null,
-                  ),
-                  Expanded(
-                    child: Text('Page $current / $count',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 16)),
-                  ),
-                  SizedBox(
-                    width: 56,
-                    child: current < count
-                        ? IconButton(
-                            tooltip: 'Next page',
-                            icon: const Icon(Icons.arrow_forward),
-                            onPressed: () => _turnPage(1),
-                          )
-                        : null,
-                  ),
-                ],
+            top: false,
+            child: SizedBox(
+              height: 24,
+              child: Center(
+                child: Text('$current / $count',
+                    style: const TextStyle(fontSize: 13)),
               ),
             ),
           );

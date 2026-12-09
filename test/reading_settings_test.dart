@@ -1,5 +1,5 @@
 // Settings → Reading: text size, font, margins and paged reading, persisted
-// and followed by the article screen ("Page 2 / 5" with arrows).
+// and followed by the article screen ("2 / 5", no arrows).
 import 'dart:io';
 
 import 'package:einkreader/db/app_database.dart';
@@ -85,6 +85,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> turn(WidgetTester tester, {required bool next}) async {
+    await tester.fling(find.byKey(const Key('articleSwipe')),
+        Offset(0, next ? -300 : 300), 1500);
+    await settle(tester);
+  }
   List<MethodCall> mockKeyChannel(WidgetTester tester) {
     final calls = <MethodCall>[];
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -232,11 +237,11 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeDown);
     await settle(tester);
-    expect(find.textContaining(RegExp(r'^Page 2 / ')), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^2 / ')), findsOneWidget);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp);
     await settle(tester);
-    expect(find.textContaining(RegExp(r'^Page 1 / ')), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^1 / ')), findsOneWidget);
   });
 
   testWidgets('paged: volume keys do nothing when the setting is off',
@@ -245,7 +250,7 @@ void main() {
     await openArticle(tester, longId);
     await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeDown);
     await settle(tester);
-    expect(find.textContaining(RegExp(r'^Page 1 / ')), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^1 / ')), findsOneWidget);
   });
 
   testWidgets('paged: a native page event turns the page', (tester) async {
@@ -260,7 +265,7 @@ void main() {
       (_) {},
     );
     await settle(tester);
-    expect(find.textContaining(RegExp(r'^Page 2 / ')), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^2 / ')), findsOneWidget);
   });
 
   testWidgets('paged: volume keys stop at the first and last page',
@@ -271,19 +276,18 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp);
     await settle(tester);
-    expect(find.textContaining(RegExp(r'^Page 1 / ')), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^1 / ')), findsOneWidget);
 
-    final bar = find.textContaining(RegExp(r'^Page \d+ / \d+$'));
+    final bar = find.textContaining(RegExp(r'^\d+ / \d+$'));
     final count = int.parse(RegExp(r'/ (\d+)')
         .firstMatch(tester.widget<Text>(bar).data!)!
         .group(1)!);
     for (var i = 1; i < count; i++) {
-      await tester.tap(find.byTooltip('Next page'));
-      await settle(tester);
+      await turn(tester, next: true);
     }
     await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeDown);
     await settle(tester);
-    expect(find.text('Page $count / $count'), findsOneWidget);
+    expect(find.text('$count / $count'), findsOneWidget);
   });
 
   testWidgets('paged: turning the setting off stops volume page keys',
@@ -293,14 +297,14 @@ void main() {
     await openArticle(tester, longId);
     await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeDown);
     await settle(tester);
-    expect(find.textContaining(RegExp(r'^Page 2 / ')), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^2 / ')), findsOneWidget);
 
     await settings.update(
         settings.prefs.value.copyWith(volumePageKeys: false));
     await settle(tester);
     await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeDown);
     await settle(tester);
-    expect(find.textContaining(RegExp(r'^Page 2 / ')), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^2 / ')), findsOneWidget);
   });
 
   testWidgets('paged: a covering route turns volume page keys off',
@@ -330,7 +334,7 @@ void main() {
 
     navigator.pop();
     await settle(tester);
-    expect(find.textContaining(RegExp(r'^Page 1 / ')), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^1 / ')), findsOneWidget);
     expect(calls.last.arguments, isTrue,
         reason: 'volume keys return to the article');
   });
@@ -346,7 +350,7 @@ void main() {
       (_) {},
     );
     await settle(tester);
-    expect(find.textContaining(RegExp(r'^Page 1 / ')), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^1 / ')), findsOneWidget);
   });
 
   testWidgets('paged: holding a volume key turns one page', (tester) async {
@@ -357,7 +361,7 @@ void main() {
     await tester.sendKeyRepeatEvent(LogicalKeyboardKey.audioVolumeDown);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.audioVolumeDown);
     await settle(tester);
-    expect(find.textContaining(RegExp(r'^Page 2 / ')), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^2 / ')), findsOneWidget);
   });
 
   testWidgets('scroll mode: volume keys do not turn pages', (tester) async {
@@ -366,7 +370,7 @@ void main() {
     await openArticle(tester, longId);
     await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeDown);
     await settle(tester);
-    expect(find.textContaining(RegExp(r'^Page ')), findsNothing);
+    expect(find.textContaining(RegExp(r'^\d+ / \d+$')), findsNothing);
     expect(calls.any((c) => c.method == 'setEnabled' && c.arguments == true),
         isFalse, reason: 'native interception stays off in scroll mode');
   });
@@ -380,41 +384,35 @@ void main() {
     final scroll =
         tester.widget<SingleChildScrollView>(find.byType(SingleChildScrollView));
     expect((scroll.padding as EdgeInsets).left, 48);
-    expect(find.text('Page 1 / 2'), findsNothing,
+    expect(find.textContaining(RegExp(r'^\d+ / \d+$')), findsNothing,
         reason: 'no page bar while scrolling');
   });
 
-  testWidgets('paged: page indicator with arrows only where useful',
+  testWidgets('paged: page indicator is text only and swipe turns pages',
       (tester) async {
     await settings.update(const ReadingPrefs(paginated: true));
     await openArticle(tester, longId);
 
-    final bar = find.textContaining(RegExp(r'^Page \d+ / \d+$'));
+    final bar = find.textContaining(RegExp(r'^\d+ / \d+$'));
     expect(bar, findsOneWidget);
     final count =
         int.parse(RegExp(r'/ (\d+)').firstMatch(tester.widget<Text>(bar).data!)!
             .group(1)!);
     expect(count, greaterThan(2));
-    expect(find.text('Page 1 / $count'), findsOneWidget);
+    expect(find.text('1 / $count'), findsOneWidget);
     expect(find.byTooltip('Previous page'), findsNothing);
-    expect(find.byTooltip('Next page'), findsOneWidget);
+    expect(find.byTooltip('Next page'), findsNothing);
 
-    await tester.tap(find.byTooltip('Next page'));
-    await settle(tester);
-    expect(find.text('Page 2 / $count'), findsOneWidget);
-    expect(find.byTooltip('Previous page'), findsOneWidget);
-    expect(find.byTooltip('Next page'), findsOneWidget);
+    await turn(tester, next: true);
+    expect(find.text('2 / $count'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Previous page'));
-    await settle(tester);
-    expect(find.text('Page 1 / $count'), findsOneWidget);
+    await turn(tester, next: false);
+    expect(find.text('1 / $count'), findsOneWidget);
 
     for (var i = 1; i < count; i++) {
-      await tester.tap(find.byTooltip('Next page'));
-      await settle(tester);
+      await turn(tester, next: true);
     }
-    expect(find.text('Page $count / $count'), findsOneWidget);
-    expect(find.byTooltip('Next page'), findsNothing);
+    expect(find.text('$count / $count'), findsOneWidget);
     final article = await tester.runAsync(() => db.getArticle(longId));
     expect(article!.read, 1, reason: 'the last page is the end: read');
   });
@@ -423,18 +421,18 @@ void main() {
       (tester) async {
     await settings.update(const ReadingPrefs(paginated: true));
     await openArticle(tester, longId);
-    expect(find.textContaining(RegExp(r'^Page 1 / ')), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^1 / ')), findsOneWidget);
     await tester.fling(
         find.byKey(const Key('articleSwipe')), const Offset(0, -300), 1500);
     await settle(tester);
-    expect(find.textContaining(RegExp(r'^Page 2 / ')), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^2 / ')), findsOneWidget);
   });
 
   testWidgets('paged: no page shows a cut line, top or bottom',
       (tester) async {
     await settings.update(const ReadingPrefs(paginated: true));
     await openArticle(tester, proseId);
-    final bar = find.textContaining(RegExp(r'^Page \d+ / \d+$'));
+    final bar = find.textContaining(RegExp(r'^\d+ / \d+$'));
     final count = int.parse(RegExp(r'/ (\d+)')
         .firstMatch(tester.widget<Text>(bar).data!)!
         .group(1)!);
@@ -459,8 +457,7 @@ void main() {
             reason: 'page $page cuts a line at the bottom ($top–$end)');
       }
       if (page < count) {
-        await tester.tap(find.byTooltip('Next page'));
-        await settle(tester);
+        await turn(tester, next: true);
       }
     }
   });
@@ -468,6 +465,6 @@ void main() {
   testWidgets('paged: a short article has no page bar', (tester) async {
     await settings.update(const ReadingPrefs(paginated: true));
     await openArticle(tester, shortId);
-    expect(find.textContaining(RegExp(r'^Page ')), findsNothing);
+    expect(find.textContaining(RegExp(r'^\d+ / \d+$')), findsNothing);
   });
 }
