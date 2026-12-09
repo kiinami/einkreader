@@ -21,15 +21,17 @@ void main() {
     expect(source.copyWith(lifespanSecs: 0).lifespanSecs, 0);
   });
 
-  test('presets label and shorten the six lifespans', () {
+  test('presets label and shorten the seven lifespans', () {
     expect(LifespanPreset.presets.map((p) => p.seconds), [
       10800,
       28800,
       64800,
+      86400,
       259200,
       604800,
       0,
     ]);
+    expect(LifespanPreset.shortLabelFor(86400), '1d');
     expect(LifespanPreset.shortLabelFor(259200), '3d');
     expect(LifespanPreset.shortLabelFor(0), 'forever');
     // Values read back from the database need not be one of the presets.

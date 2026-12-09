@@ -137,6 +137,7 @@ class LifespanPreset {
     LifespanPreset('3 hours', '3h', 10800),
     LifespanPreset('8 hours', '8h', 28800),
     LifespanPreset('18 hours', '18h', 64800),
+    LifespanPreset('1 day', '1d', 86400),
     LifespanPreset('3 days', '3d', 259200),
     LifespanPreset('7 days', '7d', 604800),
     LifespanPreset('Keep forever', 'forever', 0),
