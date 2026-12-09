@@ -14,7 +14,8 @@ typedef LineExtent = (double top, double bottom);
 /// through one, and fills the page while it can: a paragraph splits between
 /// pages with at least two lines on each side. A page never ends with a
 /// heading (one of [headings]): a heading moves to the next page with what
-/// follows it. Only something taller than a page is cut.
+/// follows it. Only something taller than a page is cut; a table's cells are
+/// ordinary paragraphs, so a row can continue on the next page.
 List<double> pageBreaks(List<List<LineExtent>> paragraphs, double pageHeight,
     double contentHeight,
     {Set<int> headings = const {}}) {
@@ -63,8 +64,9 @@ List<double> pageBreaks(List<List<LineExtent>> paragraphs, double pageHeight,
 }
 
 /// Moves the break [y] up so the page doesn't end with a paragraph's first
-/// line alone, or with a heading cut off from its text. Leaves [y] alone
-/// when that would empty the page.
+/// line (or a widow: leave two lines for the next page) alone, or with a
+/// heading cut off from its text. Leaves [y] alone when that would empty the
+/// page.
 double _keepTogether(List<List<LineExtent>> paragraphs, Set<int> headings,
     double start, double y, double Function(double) clear) {
   const eps = 0.5;

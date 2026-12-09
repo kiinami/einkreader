@@ -15,13 +15,15 @@ Two problems with paged reading today:
 
 ## Goals
 
-- A page ends on the last whole line that fits, with at most about one line
-  (plus normal paragraph spacing) left blank.
+- A page ends on the last whole line that fits. A short paragraph that would
+  leave a widow moves whole, so a page can end up to that paragraph's height
+  (a few lines) short; everything else is filled to the last line.
 - A split paragraph keeps at least two of its lines on each side of the
   break: no orphan (one line at the bottom) or widow (one line at the top).
 - A heading still never ends a page; it moves with the text that follows.
-- Only content that cannot be split (an image, a table, a block taller than a
-  page) moves whole, and then only as far as needed.
+- Only content that cannot be split (an image, a block taller than a page)
+  moves whole, and then only as far as needed. A table currently splits at
+  cell lines, so a row can continue on the next page (row grouping deferred).
 - The page indicator becomes a thin, text-only strip ("3 / 12"), with no
   arrows, no border, no tap zones and no thick chrome.
 - Page turning remains available: vertical swipe, e-reader page keys (volume
@@ -32,6 +34,8 @@ Two problems with paged reading today:
 - Adopting an EPUB/Readium rendering engine or library.
 - Justified text, first-line indents, hyphenation, two-page landscape spreads
   (possible later, separate work).
+- Grouping table rows as unsplittable units; tables keep splitting at cell
+  lines for now (follow-up).
 - Changing non-paged (scrolling) reading.
 
 ## What exists today
@@ -70,8 +74,9 @@ its break policy needs to change.
 
 - **A (chosen): fill to the last whole line.** Remove the two-thirds
   paragraph move. Keep the orphan rule, add a widow rule, and keep headings
-  with their text. Blank space per page drops to at most about one line.
-  Cost: paragraphs split across pages, as in most e-readers.
+  with their text. Blank space per page drops to at most a short paragraph's
+  height — usually one or two lines. Cost: paragraphs split across pages, as
+  in most e-readers.
 - **B: keep paragraphs whole, cap the waste at ~4 lines.** Move a paragraph
   only when it starts in the last 15% of the page. Still splits most
   paragraphs, and leaves up to four blank lines. Not chosen: strictly worse
@@ -121,8 +126,8 @@ its break policy needs to change.
   "two-lines-minimum" assertion. Existing heading and orphan tests should
   keep their expectations.
 - Regenerate `test/screenshots/goldens/paged_{1,2,3}.png`; the page count may
-  change. Add a layout assertion (or golden) that every page on the sample
-  article ends within one line of the viewport bottom.
+  change. The goldens are the visual check: pages fill, and a short trailing
+  paragraph may move whole, leaving a few lines.
 - `flutter analyze` and `flutter test` must pass.
 
 ## Decisions
