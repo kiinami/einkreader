@@ -6,11 +6,11 @@ List<LineExtent> lines(double top, int count) =>
     [for (var i = 0; i < count; i++) (top + i * 12, top + i * 12 + 10)];
 
 void main() {
-  test('a page ends at the end of a paragraph that fits whole', () {
-    // Paragraphs at 0–94 (8 lines) and 100–194: a 150px page would end
-    // mid second paragraph; it ends after the first instead.
+  test('a page splits a paragraph to fill the page', () {
+    // Paragraphs at 0–94 (8 lines) and 100–194: a 150px page ends on the
+    // second paragraph's last whole line (148), not at the paragraph break.
     final starts = pageBreaks([lines(0, 8), lines(100, 8)], 150, 194);
-    expect(starts, [0, 100]);
+    expect(starts, [0, 148]);
   });
 
   test('a long paragraph splits between lines, never through one', () {
@@ -26,11 +26,25 @@ void main() {
     }
   });
 
-  test('a paragraph moves over only if the page stays two-thirds full', () {
-    // The second paragraph starts at 40: moving it whole would leave the
-    // page 60% empty, so it splits after its last whole line.
-    final starts = pageBreaks([lines(0, 3), lines(40, 20)], 100, 280);
-    expect(starts[1], 100);
+  test('a near-bottom paragraph splits to fill the page instead of moving', () {
+    // Paragraph 2 starts at 70 of a 100px page. Moving it whole left 30px
+    // blank; the page now ends at the last whole line (94).
+    final starts = pageBreaks([lines(0, 3), lines(70, 8)], 100, 166);
+    expect(starts[1], 94);
+  });
+
+  test('a split paragraph leaves at least two lines for the next page', () {
+    // A five-line paragraph on a 55px page: it would hold four lines and leave
+    // one (the widow). The break moves up one line instead.
+    final starts = pageBreaks([lines(0, 5)], 55, 58);
+    expect(starts, [0, 36]);
+  });
+
+  test('a short page keeps its widow rather than emptying itself', () {
+    // Three lines on a 30px page: two fit above and one below; moving the
+    // break up one line would empty the page, so it stays at 24.
+    final starts = pageBreaks([lines(0, 3)], 30, 34);
+    expect(starts, [0, 24]);
   });
 
   test('an image taller than the page is cut; the text after it is not', () {

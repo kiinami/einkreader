@@ -11,18 +11,17 @@ typedef LineExtent = (double top, double bottom);
 ///
 /// [paragraphs] lists each paragraph's lines, top to bottom (an image is a
 /// paragraph of one line). A page ends after its last whole line, never
-/// through one, and preferably at the end of a paragraph: a paragraph is
-/// split between pages only when moving it whole would leave more than a
-/// third of the page empty. A page never ends with a paragraph's first line
-/// alone, nor with a heading (one of [headings]): those move to the next
-/// page with what follows them. Only something taller than a page is cut.
+/// through one, and fills the page while it can: a paragraph splits between
+/// pages with at least two lines on each side. A page never ends with a
+/// heading (one of [headings]): a heading moves to the next page with what
+/// follows it. Only something taller than a page is cut.
 List<double> pageBreaks(List<List<LineExtent>> paragraphs, double pageHeight,
     double contentHeight,
     {Set<int> headings = const {}}) {
-  final lines = <(double, double, int)>[
-    for (var p = 0; p < paragraphs.length; p++)
-      for (final (top, bottom) in paragraphs[p])
-        if (bottom > top) (top, bottom, p),
+  final lines = <(double, double)>[
+    for (final paragraph in paragraphs)
+      for (final (top, bottom) in paragraph)
+        if (bottom > top) (top, bottom),
   ]..sort((a, b) => a.$1.compareTo(b.$1));
   const eps = 0.5;
 
@@ -31,7 +30,7 @@ List<double> pageBreaks(List<List<LineExtent>> paragraphs, double pageHeight,
     var moved = true;
     while (moved) {
       moved = false;
-      for (final (top, bottom, _) in lines) {
+      for (final (top, bottom) in lines) {
         if (top < y - eps && bottom > y + eps) {
           y = top;
           moved = true;
@@ -53,12 +52,6 @@ List<double> pageBreaks(List<List<LineExtent>> paragraphs, double pageHeight,
     if (next != null) {
       // (Below the page's end when only an image's tail is left: cut there.)
       y = clear(next.$1 < limit ? next.$1 : limit);
-      // Mid-paragraph: move the whole paragraph over when that keeps at
-      // least two thirds of the page filled.
-      final first = paragraphs[next.$3].first.$1;
-      if (first < next.$1 - eps && first >= start + pageHeight * 2 / 3) {
-        y = clear(first);
-      }
     }
     y = _keepTogether(paragraphs, headings, start, y, clear);
     // Nothing fits whole (a line or an image taller than the page): cut.
@@ -76,12 +69,19 @@ double _keepTogether(List<List<LineExtent>> paragraphs, Set<int> headings,
     double start, double y, double Function(double) clear) {
   const eps = 0.5;
   var moved = y;
-  // A paragraph split with only its first line on this page: move it all.
+  // A split paragraph keeps at least two lines on each side of the break.
   for (final lines in paragraphs) {
     final first = lines.first.$1;
     if (first < moved - eps && lines.last.$2 > moved + eps) {
-      if (lines.where((l) => l.$2 <= moved + eps).length < 2) {
+      final above = lines.where((l) => l.$2 <= moved + eps).length;
+      final below = lines.length - above;
+      if (above < 2) {
+        // Orphan: the paragraph would start with a single line here.
         moved = clear(first);
+      } else if (below < 2) {
+        // Widow: leave two lines for the next page when this page keeps at
+        // least two itself; otherwise take the whole short paragraph over.
+        moved = clear(above >= 3 ? lines[above - 1].$1 : first);
       }
       break;
     }
