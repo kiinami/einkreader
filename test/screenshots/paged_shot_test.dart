@@ -99,7 +99,8 @@ void main() {
     for (var page = 1; page <= 3; page++) {
       await expectLater(find.byType(MaterialApp),
           matchesGoldenFile('goldens/paged_$page.png'));
-      await tester.tap(find.byTooltip('Next page'));
+      await tester.fling(
+          find.byKey(const Key('articleSwipe')), const Offset(0, -400), 1200);
       await settle(tester);
     }
   }, skip: !_enabled);
