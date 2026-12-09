@@ -177,6 +177,10 @@ void main() {
 
     expect(find.byKey(const Key('readingPreview')), findsOneWidget);
     expect(find.text('Margins: automatic'), findsOneWidget);
+    // The panel explains the controls that actually exist: no arrows.
+    expect(find.textContaining('swipe or press the page keys'), findsOneWidget);
+    expect(find.textContaining('arrows'), findsNothing);
+    expect(find.textContaining('Page 2 / 5'), findsNothing);
 
     await tester.tap(find.text('Literata'));
     await settle(tester);

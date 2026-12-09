@@ -97,8 +97,8 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
               contentPadding: EdgeInsets.zero,
               title: const Text('Turn pages instead of scrolling'),
               subtitle: const Text(
-                  'Articles move one screen at a time: use the arrows at the '
-                  'bottom, swipe, or press the page keys. Shows "Page 2 / 5".'),
+                  'Articles move one screen at a time: swipe or press the page '
+                  'keys. Shows "2 / 5".'),
               value: prefs.paginated,
               onChanged: (v) => _update(prefs.copyWith(paginated: v)),
             ),
