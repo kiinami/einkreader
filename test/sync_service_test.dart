@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:einkreader/db/app_database.dart';
 import 'package:einkreader/models.dart';
+import 'package:einkreader/services/app_log.dart';
 import 'package:einkreader/services/archive_store.dart';
 import 'package:einkreader/services/share_actions.dart';
 import 'package:einkreader/services/sync_service.dart';
@@ -720,6 +721,131 @@ void main() {
     await sync.syncAll();
     expect(sync.sourceErrors, isEmpty,
         reason: 'offline is a global condition, not a per-source error');
+  });
+
+  test('an xkcd feed reads as the comic and its caption, not the page',
+      () async {
+    useArchive(_no);
+    await db.insertSource(Source(
+      type: SourceType.rss,
+      title: 'xkcd',
+      url: 'https://xkcd.com/atom.xml',
+      createdAt: DateTime(2026, 12, 1).millisecondsSinceEpoch,
+      // Retention is out of scope here: keep the comic.
+      lifespanSecs: 0,
+    ));
+    const feed = '''<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"><title>xkcd.com</title>
+<entry><title>Dreams</title><link href="https://xkcd.com/137/"/>
+<id>https://xkcd.com/137/</id><updated>2026-12-01T00:00:00Z</updated>
+<summary type="html">&lt;img src="//imgs.xkcd.com/comics/dreams.png" /&gt;</summary>
+</entry></feed>''';
+    const page = '''<html><body><div id="topContainer">
+<a href="/archive">Archive</a></div>
+<div id="comic"><img src="//imgs.xkcd.com/comics/dreams.png"
+title="Hover text." alt="Dreams" /></div>
+<div id="comicLinks">Comics I enjoy: <a href="http://x.example/">X</a></div>
+</body></html>''';
+    final client = MockClient((request) async {
+      if (request.url.path.contains('atom.xml')) {
+        return http.Response(feed, 200,
+            headers: {'content-type': 'text/xml; charset=utf-8'});
+      }
+      return http.Response(page, 200,
+          headers: {'content-type': 'text/html; charset=utf-8'});
+    });
+    final sync = SyncService.forTest(
+      http: client,
+      twitter: TwitterService(client: _no, accessToken: () async => 'tok'),
+    );
+
+    await sync.syncAll();
+    final article = (await db.getArticles()).single;
+    expect(article.fetched, 1);
+    expect(article.contentMarkdown,
+        '![Dreams](https://imgs.xkcd.com/comics/dreams.png)\n\n*Hover text.*');
+    expect(article.contentMarkdown, isNot(contains('Comics I enjoy')));
+  });
+
+  test('a full-content feed on a reader host uses the reader, not the web',
+      () async {
+    useArchive(_no);
+    await db.insertSource(Source(
+      type: SourceType.rss,
+      title: 'xkcd',
+      url: 'https://xkcd.com/atom.xml',
+      createdAt: DateTime(2026, 12, 1).millisecondsSinceEpoch,
+      // Retention is out of scope here: keep the comic.
+      lifespanSecs: 0,
+    ));
+    final padding = 'x' * 700;
+    final feed = '''<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"><title>xkcd.com</title>
+<entry><title>Box</title><link href="https://xkcd.com/9/"/>
+<id>https://xkcd.com/9/</id><updated>2026-12-01T00:00:00Z</updated>
+<content type="html">&lt;div id="comic"&gt;&lt;img src="https://imgs.xkcd.com/c/box.png" title="T" /&gt;&lt;/div&gt;&lt;p&gt;$padding&lt;/p&gt;</content>
+</entry></feed>''';
+    var pageRequests = 0;
+    final client = MockClient((request) async {
+      if (request.url.path.contains('atom.xml')) {
+        return http.Response(feed, 200,
+            headers: {'content-type': 'text/xml; charset=utf-8'});
+      }
+      pageRequests++;
+      return http.Response('should not be fetched', 500);
+    });
+    final sync = SyncService.forTest(
+      http: client,
+      twitter: TwitterService(client: _no, accessToken: () async => 'tok'),
+    );
+
+    await sync.syncAll();
+    final article = (await db.getArticles()).single;
+    expect(article.contentMarkdown, '![](https://imgs.xkcd.com/c/box.png)\n\n*T*');
+    expect(pageRequests, 0);
+  });
+
+  test('the log blames the extractor when a matched reader misses', () async {
+    useArchive(_no);
+    await db.insertSource(Source(
+      type: SourceType.rss,
+      title: 'xkcd',
+      url: 'https://xkcd.com/atom.xml',
+      createdAt: DateTime(2026, 12, 1).millisecondsSinceEpoch,
+      lifespanSecs: 0,
+    ));
+    const feed = '''<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"><title>xkcd.com</title>
+<entry><title>Store news</title><link href="https://store.xkcd.com/"/>
+<id>https://store.xkcd.com/</id><updated>2026-12-01T00:00:00Z</updated>
+</entry></feed>''';
+    // The host matches the xkcd reader, but a store page has no #comic.
+    const page = '''<html><body><main><p>The store is shipping for the
+    holidays again this year. Orders placed before the eighteenth should
+    arrive in time, and the usual handful of international destinations may
+    take a little longer than the estimate shown at checkout.</p>
+    </main></body></html>''';
+    final client = MockClient((request) async {
+      if (request.url.path.contains('atom.xml')) {
+        return http.Response(feed, 200,
+            headers: {'content-type': 'text/xml; charset=utf-8'});
+      }
+      return http.Response(page, 200,
+          headers: {'content-type': 'text/html; charset=utf-8'});
+    });
+    final sync = SyncService.forTest(
+      http: client,
+      twitter: TwitterService(client: _no, accessToken: () async => 'tok'),
+    );
+
+    await sync.syncAll();
+    final log = (await AppLogService.instance.entries())
+        .map((entry) => entry.message)
+        .join('\n');
+    expect(log, contains('Processed article #1: extracted'),
+        reason: 'a host match that the reader did not recognise is still an '
+            'extraction, not reader output');
+    expect(log, isNot(contains('site reader')));
   });
 }
 

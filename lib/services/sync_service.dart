@@ -18,6 +18,7 @@ import 'feed_parser.dart';
 import 'archive_store.dart';
 import 'outbox_service.dart';
 import 'nostr_service.dart';
+import 'site_readers.dart';
 import 'twitter_service.dart';
 
 class SyncProgress {
@@ -722,10 +723,13 @@ class SyncService {
       String? markdown;
       if (hasFullContent) {
         final html = item.contentHtml!;
+        final reader = siteReaderFor(item.link);
+        final link = item.link ?? '';
         // Images stay on the web until the article is opened or saved to
         // read (see imagesForReading).
-        markdown = await Isolate.run(
-            () => ArticleExtractor.convertHtmlToMarkdown(html));
+        markdown = await Isolate.run(() =>
+            reader?.read(html, link) ??
+            ArticleExtractor.convertHtmlToMarkdown(html));
       }
       final article = Article(
         sourceId: source.id!,
@@ -1010,11 +1014,22 @@ class SyncService {
         return false;
       }
     }
+    final reader = siteReaderFor(url);
     try {
       // Parsing + readability-scoring a full page is CPU-heavy enough to
       // freeze the UI on slow devices, so it runs on a background isolate.
-      final markdown = tweetMarkdown ??
-          await Isolate.run(() => ArticleExtractor.extract(body, baseUrl: url));
+      // The isolate reports whether the site reader produced the Markdown, so
+      // the log names the real producer even when a matched reader fell
+      // through to the generic extractor.
+      final (String? markdown, bool viaReader) = tweetMarkdown != null
+          ? (tweetMarkdown, false)
+          : await Isolate.run(() {
+              final read = reader?.read(body, url);
+              return (
+                read ?? ArticleExtractor.extract(body, baseUrl: url),
+                read != null,
+              );
+            });
       if (markdown != null) {
         final source = await _db.getSource(article.sourceId);
         final relDir = source == null
@@ -1044,7 +1059,8 @@ class SyncService {
         }
         await _db.updateArticleContent(article.id!, content, fetched: true);
         await AppLogService.instance.debug(
-          'Processed article #${article.id}: extracted '
+          'Processed article #${article.id}: '
+          '${viaReader ? 'site reader' : 'extracted'} '
           '${content.length} markdown characters',
         );
         // Tweets/notes get a placeholder title cut from their text, and saved
