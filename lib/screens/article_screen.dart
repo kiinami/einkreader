@@ -585,67 +585,12 @@ class _ArticleScreenState extends State<ArticleScreen> {
 
   // ------------------------------------------------------------------ share
 
-  /// The top-bar share menu: open in the browser, share the article or its
-  /// highlights by email, or — when a Twitter account is connected — post
-  /// either as a tweet (edited in a dialog first).
-  Future<void> _showShareMenu() async {
+  /// One entry point for the menu's share rows: the article in the browser,
+  /// its url on the clipboard, by email (article or its highlights), or
+  /// handed to the system share sheet.
+  Future<void> _runShareAction(String action) async {
     final article = _article;
     if (article == null) return;
-    final twitterConnected = await ShareActions.twitterConnected();
-    if (!mounted) return;
-    final highlightCount = Text('${_highlights.length} '
-        'highlight${_highlights.length == 1 ? '' : 's'}');
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (article.shareUrl != null) ...[
-              ListTile(
-                leading: const Icon(Icons.open_in_browser),
-                title: const Text('Open in browser'),
-                onTap: () => Navigator.pop(sheetContext, 'browser'),
-              ),
-              ListTile(
-                leading: const Icon(Icons.link),
-                title: const Text('Copy url'),
-                onTap: () => Navigator.pop(sheetContext, 'copy-url'),
-              ),
-            ],
-            ListTile(
-              leading: const Icon(Icons.email_outlined),
-              title: const Text('Share article by email'),
-              onTap: () => Navigator.pop(sheetContext, 'email'),
-            ),
-            if (_highlights.isNotEmpty)
-              ListTile(
-                leading: const Icon(Icons.format_quote_outlined),
-                title: const Text('Share highlights by email'),
-                subtitle: highlightCount,
-                onTap: () => Navigator.pop(sheetContext, 'highlights-email'),
-              ),
-            if (twitterConnected) ...[
-              ListTile(
-                leading: const Icon(Icons.alternate_email),
-                title: const Text('Share on Twitter'),
-                onTap: () => Navigator.pop(sheetContext, 'twitter'),
-              ),
-              if (_highlights.isNotEmpty)
-                ListTile(
-                  leading: const Icon(Icons.alternate_email),
-                  title: const Text('Share highlights on Twitter'),
-                  subtitle: highlightCount,
-                  onTap: () =>
-                      Navigator.pop(sheetContext, 'highlights-twitter'),
-                ),
-            ],
-          ],
-        ),
-      ),
-    );
-    if (!mounted || action == null) return;
     switch (action) {
       case 'browser':
         await launchUrl(Uri.parse(article.shareUrl!),
@@ -658,12 +603,7 @@ class _ArticleScreenState extends State<ArticleScreen> {
         await ShareActions.byEmail(
           context,
           subject: article.displayTitle,
-          body: [
-            article.displayTitle,
-            if (article.author != null && article.author!.isNotEmpty)
-              'by ${article.author}',
-            if (article.shareUrl != null) article.shareUrl!,
-          ].join('\n'),
+          body: ShareActions.articleText(article),
         );
       case 'highlights-email':
         await ShareActions.byEmail(
@@ -672,12 +612,12 @@ class _ArticleScreenState extends State<ArticleScreen> {
               ShareActions.highlightsSubject(article, _highlights.length),
           body: ShareActions.highlightsBody(article, _highlights),
         );
-      case 'twitter':
-        await ShareActions.tweetArticle(context, article);
-      case 'highlights-twitter':
-        await ShareActions.tweetHighlights(context, article, _highlights);
+      case 'system':
+        await ShareActions.systemShare(article);
     }
   }
+
+  VoidCallback get _shareSystem => () => _runShareAction('system');
 
   /// Bottom-of-article shortcut: all highlights combined in the share
   /// overlay (one tweet / email with every quote).
@@ -888,28 +828,65 @@ class _ArticleScreenState extends State<ArticleScreen> {
                   )
                 : const Icon(Icons.more_vert),
             onSelected: (action) => action(),
-            itemBuilder: (context) => [
-              _TextSizeMenuEntry(
-                onSmaller: () => _setFontSize(_fontSize - 2),
-                onLarger: () => _setFontSize(_fontSize + 2),
-              ),
-              const PopupMenuDivider(),
-              PopupMenuItem(
-                value: _showShareMenu,
-                child: const ListTile(
-                  leading: Icon(Icons.share_outlined),
-                  title: Text('Share'),
+            itemBuilder: (context) {
+              final link = _article!.shareUrl;
+              return [
+                _TextSizeMenuEntry(
+                  onSmaller: () => _setFontSize(_fontSize - 2),
+                  onLarger: () => _setFontSize(_fontSize + 2),
                 ),
-              ),
-              PopupMenuItem(
-                value: _reprocess,
-                enabled: !_reprocessing,
-                child: const ListTile(
-                  leading: Icon(Icons.refresh),
-                  title: Text('Reload'),
+                const PopupMenuDivider(),
+                if (link != null)
+                  PopupMenuItem(
+                    value: () => _runShareAction('browser'),
+                    child: const ListTile(
+                      leading: Icon(Icons.open_in_browser),
+                      title: Text('Open in browser'),
+                    ),
+                  ),
+                if (link != null)
+                  PopupMenuItem(
+                    value: () => _runShareAction('copy-url'),
+                    child: const ListTile(
+                      leading: Icon(Icons.link),
+                      title: Text('Copy url'),
+                    ),
+                  ),
+                PopupMenuItem(
+                  value: () => _runShareAction('email'),
+                  child: const ListTile(
+                    leading: Icon(Icons.email_outlined),
+                    title: Text('Share article by email'),
+                  ),
                 ),
-              ),
-            ],
+                if (_highlights.isNotEmpty)
+                  PopupMenuItem(
+                    value: () => _runShareAction('highlights-email'),
+                    child: ListTile(
+                      leading: const Icon(Icons.format_quote_outlined),
+                      title: const Text('Share highlights by email'),
+                      subtitle: Text('${_highlights.length} '
+                          'highlight${_highlights.length == 1 ? '' : 's'}'),
+                    ),
+                  ),
+                PopupMenuItem(
+                  value: _shareSystem,
+                  child: const ListTile(
+                    leading: Icon(Icons.share_outlined),
+                    title: Text('Share…'),
+                  ),
+                ),
+                const PopupMenuDivider(),
+                PopupMenuItem(
+                  value: _reprocess,
+                  enabled: !_reprocessing,
+                  child: const ListTile(
+                    leading: Icon(Icons.refresh),
+                    title: Text('Reload'),
+                  ),
+                ),
+              ];
+            },
           ),
         ],
       ),
@@ -1128,14 +1105,14 @@ class _ArticleScreenState extends State<ArticleScreen> {
       );
 
   // With highlights, one tap shares them all combined (Twitter / email);
-  // without, the regular article share menu.
+  // without, the article goes to the system share sheet.
   String get _shareLabel => _highlights.isEmpty
       ? 'Share'
       : 'Share your ${_highlights.length} '
           'highlight${_highlights.length == 1 ? '' : 's'}';
 
   VoidCallback get _onShare =>
-      _highlights.isEmpty ? _showShareMenu : _shareAllHighlights;
+      _highlights.isEmpty ? _shareSystem : _shareAllHighlights;
 
   Widget _shareButton() => OutlinedButton.icon(
         icon: const Icon(Icons.share_outlined),

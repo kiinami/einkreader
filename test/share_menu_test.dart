@@ -30,6 +30,7 @@ void main() {
 
   final db = AppDatabase.instance;
   late int articleId;
+  late int noteId;
 
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
@@ -56,6 +57,16 @@ void main() {
         articleId: articleId,
         text: 'A fine passage worth quoting.',
         createdAt: 1));
+    await db.insertArticleIfNew(Article(
+      sourceId: source.id!,
+      guid: 'note',
+      title: 'A note with no link',
+      contentMarkdown: 'Words only.',
+      createdAt: 200,
+      fetched: 1,
+    ));
+    noteId =
+        (await db.getArticles()).firstWhere((a) => a.guid == 'note').id!;
   });
 
   Future<void> settle(WidgetTester tester) async {
@@ -64,8 +75,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('the article menu holds text size, share and reprocess; '
-      'no feedback', (tester) async {
+  testWidgets('the article menu is flat: size, sharing rows, reload',
+      (tester) async {
     await tester.pumpWidget(MaterialApp(
       theme: buildEinkTheme(),
       home: ArticleScreen(articleId: articleId),
@@ -78,46 +89,105 @@ void main() {
 
     await tester.tap(find.byTooltip('More'));
     await settle(tester);
-    for (final item in ['Text size', 'Share', 'Reload']) {
-      expect(find.text(item), findsOneWidget);
+    for (final item in [
+      'Text size',
+      'Open in browser',
+      'Copy url',
+      'Share article by email',
+      'Share highlights by email',
+      'Share…',
+      'Reload',
+    ]) {
+      expect(find.text(item), findsOneWidget, reason: item);
     }
+    expect(find.byType(BottomSheet), findsNothing,
+        reason: 'sharing no longer opens a sheet');
     expect(find.text('Send feedback'), findsNothing);
+    expect(find.text('Share on Twitter'), findsNothing);
+    expect(find.text('Share highlights on Twitter'), findsNothing);
+
     final before = ReadingSettings.instance.prefs.value.fontSize;
     await tester.tap(find.byTooltip('Larger text'));
     await tester.pump();
     await tester.tap(find.byTooltip('Larger text'));
     await settle(tester);
     expect(ReadingSettings.instance.prefs.value.fontSize, before + 4);
-    expect(find.text('Share'), findsOneWidget,
+    expect(find.text('Share…'), findsOneWidget,
         reason: 'still open for another step');
     await tester.tap(find.byTooltip('Smaller text'));
     await settle(tester);
     expect(ReadingSettings.instance.prefs.value.fontSize, before + 2);
   });
 
-  testWidgets('share menu lists browser + email options (no Twitter here)',
-      (tester) async {
+  testWidgets('rows match what the article can do', (tester) async {
     await tester.pumpWidget(MaterialApp(
       theme: buildEinkTheme(),
-      home: ArticleScreen(articleId: articleId),
+      home: ArticleScreen(articleId: noteId),
     ));
     await settle(tester);
 
     await tester.tap(find.byTooltip('More'));
     await settle(tester);
+    expect(find.text('Open in browser'), findsNothing);
+    expect(find.text('Copy url'), findsNothing);
+    expect(find.text('Share article by email'), findsOneWidget);
+    expect(find.text('Share highlights by email'), findsNothing);
+    expect(find.text('Share…'), findsOneWidget);
+  });
+
+  testWidgets('Share… sends the article through the system sheet',
+      (tester) async {
+    const channel = MethodChannel('dev.fluttercommunity.plus/share');
+    Map<Object?, Object?>? sent;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'share') {
+        sent = call.arguments as Map<Object?, Object?>;
+      }
+      return 'dev.fluttercommunity.plus/share/success';
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(MaterialApp(
+      theme: buildEinkTheme(),
+      home: ArticleScreen(articleId: articleId),
+    ));
+    await settle(tester);
+    await tester.tap(find.byTooltip('More'));
+    await settle(tester);
+    await tester.tap(find.text('Share…'));
+    await settle(tester);
+
+    expect(sent?['text'], 'A Shareable Story\nhttps://example.com/shareable');
+    expect(sent?['subject'], 'A Shareable Story');
+  });
+
+  testWidgets('the bottom Share button shares through the system sheet',
+      (tester) async {
+    const channel = MethodChannel('dev.fluttercommunity.plus/share');
+    Map<Object?, Object?>? sent;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'share') {
+        sent = call.arguments as Map<Object?, Object?>;
+      }
+      return 'dev.fluttercommunity.plus/share/success';
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(MaterialApp(
+      theme: buildEinkTheme(),
+      home: ArticleScreen(articleId: noteId),
+    ));
+    await settle(tester);
     await tester.tap(find.text('Share'));
     await settle(tester);
 
-    expect(find.text('Open in browser'), findsOneWidget);
-    expect(find.text('Copy url'), findsOneWidget);
-    expect(find.text('Share article by email'), findsOneWidget);
-    expect(find.text('Share highlights by email'), findsOneWidget);
-    // The menu subtitle plus the bottom-of-article "Share your 1
-    // highlight" button behind the sheet.
-    expect(find.textContaining('1 highlight'), findsNWidgets(2));
-    // No Twitter account connected in the test environment.
-    expect(find.text('Share on Twitter'), findsNothing);
-    expect(find.text('Share highlights on Twitter'), findsNothing);
+    expect(sent?['text'], 'A note with no link');
   });
 
   testWidgets('highlights tab: each row has a share button with a menu',

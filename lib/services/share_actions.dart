@@ -120,35 +120,6 @@ class ShareActions {
       .replaceAll(RegExp(r'\n{3,}'), '\n\n')
       .trim();
 
-  /// Tweets the article: a native quote tweet when the article itself is a
-  /// tweet (the comment starts empty), otherwise title + link.
-  static Future<void> tweetArticle(BuildContext context, Article article) {
-    final quoted = quotedTweetOf(article);
-    return onTwitter(
-      context,
-      draft: quoted != null
-          ? ''
-          : [
-              article.displayTitle,
-              if (article.shareUrl != null) article.shareUrl!,
-            ].join('\n'),
-      quoted: quoted,
-    );
-  }
-
-  /// Tweets highlights; quoting the original tweet natively when the article
-  /// is one (no textual attribution needed — the quote embeds it).
-  static Future<void> tweetHighlights(
-      BuildContext context, Article article, List<Highlight> highlights) {
-    final quoted = quotedTweetOf(article);
-    return onTwitter(
-      context,
-      draft: highlightsBody(article, highlights,
-          withAttribution: quoted == null),
-      quoted: quoted,
-    );
-  }
-
   static String highlightsSubject(Article article, int count) =>
       'Highlight${count == 1 ? '' : 's'} from "${article.displayTitle}"';
 
