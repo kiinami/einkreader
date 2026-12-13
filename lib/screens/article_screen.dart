@@ -613,11 +613,27 @@ class _ArticleScreenState extends State<ArticleScreen> {
           body: ShareActions.highlightsBody(article, _highlights),
         );
       case 'system':
-        await ShareActions.systemShare(article);
+        try {
+          await ShareActions.systemShare(article,
+              sharePositionOrigin: _shareOrigin);
+        } on PlatformException {
+          // iPad's popover refuses the sheet when it cannot anchor it; the
+          // tap would otherwise do nothing at all.
+          if (!mounted) return;
+          showNotice(context, 'Couldn\'t open the share sheet');
+        }
     }
   }
 
   VoidCallback get _shareSystem => () => _runShareAction('system');
+
+  /// The rect the iOS share popover points at: this screen. Null when it has
+  /// no render object yet (Android ignores it).
+  Rect? get _shareOrigin {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
 
   /// Bottom-of-article shortcut: all highlights combined in the share
   /// overlay (one tweet / email with every quote).

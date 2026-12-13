@@ -164,6 +164,62 @@ void main() {
     expect(sent?['subject'], 'A Shareable Story');
   });
 
+  testWidgets('Share… anchors the sheet so it opens on iPad', (tester) async {
+    const channel = MethodChannel('dev.fluttercommunity.plus/share');
+    Map<Object?, Object?>? sent;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'share') {
+        sent = call.arguments as Map<Object?, Object?>;
+      }
+      return 'dev.fluttercommunity.plus/share/success';
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(MaterialApp(
+      theme: buildEinkTheme(),
+      home: ArticleScreen(articleId: articleId),
+    ));
+    await settle(tester);
+    await tester.tap(find.byTooltip('More'));
+    await settle(tester);
+    await tester.tap(find.text('Share…'));
+    await settle(tester);
+
+    // iOS presents this as a popover on iPad and refuses to open it when the
+    // origin rect is missing or empty.
+    expect(sent?['originWidth'], isA<double>());
+    expect(sent?['originHeight'], isA<double>());
+    expect(sent!['originWidth'] as double, greaterThan(0));
+    expect(sent!['originHeight'] as double, greaterThan(0));
+  });
+
+  testWidgets('a share sheet that refuses says so instead of failing quietly',
+      (tester) async {
+    const channel = MethodChannel('dev.fluttercommunity.plus/share');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      throw PlatformException(code: 'error', message: 'sharePositionOrigin');
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(MaterialApp(
+      theme: buildEinkTheme(),
+      home: ArticleScreen(articleId: articleId),
+    ));
+    await settle(tester);
+    await tester.tap(find.byTooltip('More'));
+    await settle(tester);
+    await tester.tap(find.text('Share…'));
+    await settle(tester);
+
+    expect(find.text("Couldn't open the share sheet"), findsOneWidget);
+  });
+
   testWidgets('the bottom Share button shares through the system sheet',
       (tester) async {
     const channel = MethodChannel('dev.fluttercommunity.plus/share');

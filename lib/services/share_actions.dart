@@ -124,10 +124,14 @@ class ShareActions {
       'Highlight${count == 1 ? '' : 's'} from "${article.displayTitle}"';
 
   /// Hands the article to the system share sheet, so any installed app can
-  /// receive it.
-  static Future<void> systemShare(Article article) => share_plus.Share.share(
+  /// receive it. [sharePositionOrigin] is the rect the sheet points at: iPad
+  /// presents it as a popover and refuses to open one anchored nowhere.
+  static Future<void> systemShare(Article article,
+          {Rect? sharePositionOrigin}) =>
+      share_plus.Share.share(
         articleText(article),
         subject: article.displayTitle,
+        sharePositionOrigin: sharePositionOrigin,
       );
 
   /// Opens the mail app pre-filled; falls back to the system share sheet
