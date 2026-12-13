@@ -2,6 +2,7 @@
 // relative/protocol-relative references become absolute URLs.
 import 'package:einkreader/services/site_reader.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:html/dom.dart' as dom;
 
 class _FakeReader extends SiteReader {
   const _FakeReader();
@@ -39,5 +40,39 @@ void main() {
     expect(resolveRef('https://xkcd.com/137/', ''), isNull);
     expect(resolveRef('https://xkcd.com/137/', 'data:image/png;base64,AA'),
         isNull);
+  });
+
+  const page = '''
+<html><body><nav>Site nav</nav>
+<article class="post"><h1>The title</h1>
+<p>Body text that is comfortably long enough to convert.</p>
+<div class="share">Share this</div>
+<img src="/pic.png" alt="Pic"></article></body></html>''';
+
+  test('SelectorReader keeps the content element, drops chrome, resolves URLs',
+      () {
+    const reader = SelectorReader(
+        hosts: ['example.com'], content: 'article.post', drop: ['.share']);
+    final markdown = reader.read(page, 'https://example.com/post')!;
+    expect(markdown, contains('The title'));
+    expect(markdown, contains('Body text that is comfortably long enough'));
+    expect(markdown, contains('](https://example.com/pic.png)'));
+    expect(markdown, isNot(contains('Share this')));
+    expect(markdown, isNot(contains('Site nav')));
+  });
+
+  test('SelectorReader returns null when its selector misses', () {
+    const reader =
+        SelectorReader(hosts: ['example.com'], content: 'main.article');
+    expect(reader.read(page, 'https://example.com/post'), isNull);
+  });
+
+  test('SelectorReader lets a site override the conversion', () {
+    final reader = SelectorReader(
+        hosts: ['example.com'],
+        content: 'article.post',
+        transform: (dom.Element content, String url) => 'custom: $url');
+    expect(reader.read(page, 'https://example.com/post'),
+        'custom: https://example.com/post');
   });
 }
