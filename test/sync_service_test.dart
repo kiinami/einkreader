@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:einkreader/db/app_database.dart';
 import 'package:einkreader/models.dart';
+import 'package:einkreader/services/app_log.dart';
 import 'package:einkreader/services/archive_store.dart';
 import 'package:einkreader/services/share_actions.dart';
 import 'package:einkreader/services/sync_service.dart';
@@ -802,6 +803,49 @@ title="Hover text." alt="Dreams" /></div>
     final article = (await db.getArticles()).single;
     expect(article.contentMarkdown, '![](https://imgs.xkcd.com/c/box.png)\n\n*T*');
     expect(pageRequests, 0);
+  });
+
+  test('the log blames the extractor when a matched reader misses', () async {
+    useArchive(_no);
+    await db.insertSource(Source(
+      type: SourceType.rss,
+      title: 'xkcd',
+      url: 'https://xkcd.com/atom.xml',
+      createdAt: DateTime(2026, 12, 1).millisecondsSinceEpoch,
+      lifespanSecs: 0,
+    ));
+    const feed = '''<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"><title>xkcd.com</title>
+<entry><title>Store news</title><link href="https://store.xkcd.com/"/>
+<id>https://store.xkcd.com/</id><updated>2026-12-01T00:00:00Z</updated>
+</entry></feed>''';
+    // The host matches the xkcd reader, but a store page has no #comic.
+    const page = '''<html><body><main><p>The store is shipping for the
+    holidays again this year. Orders placed before the eighteenth should
+    arrive in time, and the usual handful of international destinations may
+    take a little longer than the estimate shown at checkout.</p>
+    </main></body></html>''';
+    final client = MockClient((request) async {
+      if (request.url.path.contains('atom.xml')) {
+        return http.Response(feed, 200,
+            headers: {'content-type': 'text/xml; charset=utf-8'});
+      }
+      return http.Response(page, 200,
+          headers: {'content-type': 'text/html; charset=utf-8'});
+    });
+    final sync = SyncService.forTest(
+      http: client,
+      twitter: TwitterService(client: _no, accessToken: () async => 'tok'),
+    );
+
+    await sync.syncAll();
+    final log = (await AppLogService.instance.entries())
+        .map((entry) => entry.message)
+        .join('\n');
+    expect(log, contains('Processed article #1: extracted'),
+        reason: 'a host match that the reader did not recognise is still an '
+            'extraction, not reader output');
+    expect(log, isNot(contains('site reader')));
   });
 }
 
