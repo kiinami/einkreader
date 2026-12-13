@@ -50,3 +50,7 @@ app.*.map.json
 /android/app/release
 test/screenshots/failures/
 /android/play-key.properties
+
+# Local agent notes and superpowers design/plan docs stay out of the repo.
+/AGENTS.md
+/docs/superpowers/
