@@ -16,6 +16,7 @@ import 'package:einkreader/theme.dart';
 import 'package:einkreader/widgets/highlight_list.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:einkreader/services/reading_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -243,6 +244,53 @@ void main() {
       );
       expect(body, '"a passage"');
     });
+  });
+
+  group('ShareActions.articleText', () {
+    test('title, author and link, each on its own line', () {
+      const article = Article(
+          sourceId: 1,
+          guid: 'g',
+          title: 'The Story',
+          author: 'A Writer',
+          url: 'https://example.com/story',
+          createdAt: 0);
+      expect(ShareActions.articleText(article),
+          'The Story\nby A Writer\nhttps://example.com/story');
+    });
+
+    test('a note without a link is just its title', () {
+      const article = Article(
+          sourceId: 1, guid: 'g', title: 'Just a note', createdAt: 0);
+      expect(ShareActions.articleText(article), 'Just a note');
+    });
+  });
+
+  testWidgets('systemShare hands the article text to the share sheet',
+      (tester) async {
+    const channel = MethodChannel('dev.fluttercommunity.plus/share');
+    Map<Object?, Object?>? sent;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'share') {
+        sent = call.arguments as Map<Object?, Object?>;
+      }
+      return 'dev.fluttercommunity.plus/share/success';
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+
+    const article = Article(
+        sourceId: 1,
+        guid: 'g',
+        title: 'The Story',
+        url: 'https://example.com/story',
+        createdAt: 0);
+    await tester.runAsync(() => ShareActions.systemShare(article));
+
+    expect(sent?['text'], 'The Story\nhttps://example.com/story');
+    expect(sent?['subject'], 'The Story');
   });
 
   testWidgets('quote-tweet dialog shows a preview card of the original',

@@ -31,6 +31,15 @@ class ShareActions {
       ? article.displayTitle
       : '${article.displayTitle} (${article.shareUrl})';
 
+  /// What sharing an article sends, for both email and the system sheet:
+  /// title, author, then the link.
+  static String articleText(Article article) => [
+        article.displayTitle,
+        if (article.author != null && article.author!.isNotEmpty)
+          'by ${article.author}',
+        if (article.shareUrl != null) article.shareUrl!,
+      ].join('\n');
+
   /// [highlights] reordered as they appear in the article text (unlocatable
   /// ones keep their relative order, after the located ones). The highlights
   /// list is stored newest-first, which reads backwards when quoting.
@@ -142,6 +151,13 @@ class ShareActions {
 
   static String highlightsSubject(Article article, int count) =>
       'Highlight${count == 1 ? '' : 's'} from "${article.displayTitle}"';
+
+  /// Hands the article to the system share sheet, so any installed app can
+  /// receive it.
+  static Future<void> systemShare(Article article) => share_plus.Share.share(
+        articleText(article),
+        subject: article.displayTitle,
+      );
 
   /// Opens the mail app pre-filled; falls back to the system share sheet
   /// when no mail app answers the mailto: intent.
